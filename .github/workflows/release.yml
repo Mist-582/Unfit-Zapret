@@ -21,15 +21,17 @@ jobs:
         run: |
           pip install PyQt6 cryptography nuitka zstandard ordered-set
       - name: Build Windows x64 and x86 packages
+        shell: pwsh
         run: |
-          python build_zip.py --assets
-          python -m nuitka --onefile --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --include-data-files=embedded_assets.zip=embedded_assets.zip --output-filename=Unfit-Zapret.exe zapret_manager.py
+          $ver = python -c "import re, pathlib; print(re.search(r'APP_VERSION\s*=\s*\"([^\"]+)\"', pathlib.Path('zapret_core.py').read_text(encoding='utf-8')).group(1))"
+          python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version="$ver.0" --product-version="$ver.0" --copyright="Mist-582" --output-dir=../_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+          python build_zip.py --win64 --out-dir dist_win
           python build_zip.py --win-x86 --out-dir dist_win
       - uses: actions/upload-artifact@v4
         with:
           name: windows-packages
           path: |
-            Unfit-Zapret.exe
+            dist_win/Unfit-Zapret-win64.zip
             dist_win/Unfit-Zapret-win-x86.zip
 
   build-linux-packages:
