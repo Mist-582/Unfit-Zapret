@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.2.2"
+APP_VERSION = "2.3.0"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -119,6 +119,16 @@ def is_compiled_binary() -> bool:
     return False
 
 
+def is_onefile_binary() -> bool:
+    if os.environ.get("NUITKA_ONEFILE_BINARY") or os.environ.get("NUITKA_ONEFILE_PARENT"):
+        return True
+    return get_embedded_assets_zip() is not None
+
+
+def is_standalone_install() -> bool:
+    return IS_WINDOWS and is_compiled_binary() and not is_onefile_binary()
+
+
 def get_real_executable() -> Path:
     for env_key in ("NUITKA_ONEFILE_BINARY", "APPIMAGE"):
         val = os.environ.get(env_key)
@@ -162,6 +172,8 @@ def get_real_executable() -> Path:
 
 def get_work_dir() -> Path:
     if IS_WINDOWS:
+        if is_standalone_install():
+            return get_real_executable().parent
         if is_compiled_binary() or (get_embedded_assets_zip() is not None and not (Path(__file__).resolve().parent / "bin" / "winws.exe").exists()):
             sys_drive = os.environ.get("SystemDrive", "C:").rstrip("\\/")
             return Path(f"{sys_drive}\\") / "UnfitZapret"
@@ -723,24 +735,31 @@ def save_config(config: dict) -> None:
 
 
 def _migrate_legacy_programdata() -> None:
-    if not IS_WINDOWS:
+    if not IS_WINDOWS or CONFIG_FILE.exists():
         return
-    legacy_dir = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "UnfitZapret"
-    if legacy_dir == WORK_DIR or not legacy_dir.is_dir() or CONFIG_FILE.exists():
-        return
-    try:
+    sys_drive = os.environ.get("SystemDrive", "C:").rstrip("\\/")
+    candidates = [
+        Path(f"{sys_drive}\\") / "UnfitZapret",
+        Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "UnfitZapret",
+    ]
+    for legacy_dir in candidates:
+        if legacy_dir == WORK_DIR or not legacy_dir.is_dir():
+            continue
         old_cfg = legacy_dir / "zapret_config.json"
-        if old_cfg.is_file():
+        if not old_cfg.is_file():
+            continue
+        try:
             shutil.copy2(old_cfg, CONFIG_FILE)
-        old_lists = legacy_dir / "lists"
-        if old_lists.is_dir():
-            for item in old_lists.iterdir():
-                if item.is_file() and item.name.endswith("-user.txt"):
-                    dst = LISTS_DIR / item.name
-                    if not dst.exists():
-                        shutil.copy2(item, dst)
-    except OSError:
-        pass
+            old_lists = legacy_dir / "lists"
+            if old_lists.is_dir():
+                for item in old_lists.iterdir():
+                    if item.is_file() and item.name.endswith("-user.txt"):
+                        dst = LISTS_DIR / item.name
+                        if not dst.exists():
+                            shutil.copy2(item, dst)
+            return
+        except OSError:
+            pass
 
 
 def _grant_work_dir_user_access() -> None:
@@ -1241,6 +1260,8 @@ def _run_powershell(script: str, timeout: int = 20) -> tuple[int, str, str]:
 
 
 def get_installed_executable() -> Path:
+    if is_standalone_install():
+        return get_real_executable()
     if IS_WINDOWS and is_compiled_binary():
         return WORK_DIR / "Unfit-Zapret.exe"
     return get_real_executable()
@@ -1249,6 +1270,8 @@ def get_installed_executable() -> Path:
 def install_binary_to_work_dir() -> tuple[bool, Path, str]:
     real_exe = get_real_executable()
     if not (IS_WINDOWS and is_compiled_binary()):
+        return True, real_exe, ""
+    if is_standalone_install():
         return True, real_exe, ""
     target = get_installed_executable()
     if os.path.normcase(os.path.normpath(str(real_exe))) == os.path.normcase(os.path.normpath(str(target))):
@@ -2430,6 +2453,15 @@ def _fetch_json(url: str, timeout: int = 5) -> tuple[int, Optional[dict | list]]
         return 0, None
 
 
+def can_auto_update(asset_url: str) -> bool:
+    if not (IS_WINDOWS and is_compiled_binary() and asset_url):
+        return False
+    low = asset_url.lower()
+    if is_standalone_install():
+        return low.endswith(".zip") and "win-x86" not in low
+    return low.endswith(".exe")
+
+
 def check_github_update(timeout: int = 5) -> dict:
     base_res = {
         "ok": False,
@@ -2471,10 +2503,34 @@ def check_github_update(timeout: int = 5) -> dict:
                     if "win-x86" in aname:
                         asset_url = str(asset.get("browser_download_url") or "")
                         break
+            elif is_standalone_install():
+                for asset in assets:
+                    aname = str(asset.get("name", "")).lower()
+                    if "win64" in aname and aname.endswith(".zip"):
+                        asset_url = str(asset.get("browser_download_url") or "")
+                        break
+                if not asset_url:
+                    for asset in assets:
+                        aname = str(asset.get("name", "")).lower()
+                        if aname.endswith(".zip") and "win-x86" not in aname and "linux" not in aname:
+                            asset_url = str(asset.get("browser_download_url") or "")
+                            break
+                if not asset_url:
+                    for asset in assets:
+                        aname = str(asset.get("name", "")).lower()
+                        if aname.endswith(".exe"):
+                            asset_url = str(asset.get("browser_download_url") or "")
+                            break
             if not asset_url:
                 for asset in assets:
                     aname = str(asset.get("name", "")).lower()
                     if aname.endswith(".exe"):
+                        asset_url = str(asset.get("browser_download_url") or "")
+                        break
+            if not asset_url and arch != "x86":
+                for asset in assets:
+                    aname = str(asset.get("name", "")).lower()
+                    if "win64" in aname and aname.endswith(".zip"):
                         asset_url = str(asset.get("browser_download_url") or "")
                         break
         else:
@@ -2540,11 +2596,105 @@ def _validate_downloaded_exe(dst: Path, expected_size: int = 0) -> tuple[bool, s
     return True, ""
 
 
+def _safe_zip_relpath(raw_name: str) -> Optional[str]:
+    norm = raw_name.replace("\\", "/")
+    if not norm or norm.startswith("/") or ":" in norm.split("/", 1)[0]:
+        return None
+    parts = [p for p in norm.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        return None
+    return "/".join(parts)
+
+
+def _strip_single_zip_root(entries: list[str]) -> str:
+    if not entries:
+        return ""
+    first_parts = {e.split("/", 1)[0] for e in entries if "/" in e}
+    if len(first_parts) != 1 or not all("/" in e for e in entries):
+        return ""
+    prefix = next(iter(first_parts)) + "/"
+    low_set = {e.lower() for e in entries}
+    if (prefix.lower() + "unfit-zapret.exe") in low_set:
+        return prefix
+    return ""
+
+
+def _validate_downloaded_zip(dst: Path, expected_size: int = 0) -> tuple[bool, str]:
+    if not dst.exists():
+        return False, "Архив обновления не сохранён"
+    size = dst.stat().st_size
+    if size < 5_000_000 or (expected_size > 0 and size != expected_size):
+        dst.unlink(missing_ok=True)
+        return False, "Скачанный архив неполный"
+    err_reason = ""
+    try:
+        with zipfile.ZipFile(dst, "r") as zf:
+            file_rels: list[str] = []
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                rel = _safe_zip_relpath(info.filename)
+                if rel is None:
+                    err_reason = "Небезопасный путь внутри архива обновления"
+                    break
+                file_rels.append(rel)
+            if not err_reason:
+                prefix = _strip_single_zip_root(file_rels)
+                low_stripped = {
+                    (r[len(prefix):] if prefix and r.startswith(prefix) else r).lower()
+                    for r in file_rels
+                }
+                if "unfit-zapret.exe" not in low_stripped or "bin/winws.exe" not in low_stripped:
+                    err_reason = "В архиве отсутствуют обязательные файлы Unfit Zapret"
+    except (zipfile.BadZipFile, OSError) as e:
+        err_reason = f"Архив обновления повреждён: {e}"
+    if err_reason:
+        dst.unlink(missing_ok=True)
+        return False, err_reason
+    return True, ""
+
+
+def _extract_standalone_update(zip_path: Path, stage_dir: Path) -> tuple[bool, str]:
+    preserved_roots = {"zapret_config.json", "autorun.log", ".dns_ai_state.json", "tg_proxy.pid", ".acl_ready"}
+    try:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            members: list[tuple[zipfile.ZipInfo, str]] = []
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                rel = _safe_zip_relpath(info.filename)
+                if rel is None:
+                    return False, "Небезопасный путь внутри архива обновления"
+                members.append((info, rel))
+            prefix = _strip_single_zip_root([rel for _, rel in members])
+            for info, rel in members:
+                trimmed = rel[len(prefix):] if (prefix and rel.startswith(prefix)) else rel
+                low = trimmed.lower()
+                if low in preserved_roots or (low.startswith("lists/") and low.endswith("-user.txt")):
+                    continue
+                out_path = stage_dir / trimmed
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as src, open(out_path, "wb") as dst:
+                    shutil.copyfileobj(src, dst, length=65536)
+        if not (stage_dir / "Unfit-Zapret.exe").is_file() or not (stage_dir / "bin" / "winws.exe").is_file():
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            return False, "После распаковки отсутствуют Unfit-Zapret.exe или bin/winws.exe"
+        return True, ""
+    except Exception as e:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        return False, f"Ошибка распаковки обновления: {e}"
+    finally:
+        zip_path.unlink(missing_ok=True)
+
+
 def _download_update_urllib(
     asset_url: str,
     dst: Path,
     progress_cb: Optional[Callable[[int, int, str], None]],
     cancel_event: Optional[threading.Event],
+    validator: Optional[Callable[[Path, int], tuple[bool, str]]] = None,
 ) -> tuple[bool, int, str]:
     req = urllib.request.Request(asset_url, headers={"User-Agent": f"Unfit-Zapret/{APP_VERSION}"})
     total_bytes = 0
@@ -2596,7 +2746,8 @@ def _download_update_urllib(
         dst.unlink(missing_ok=True)
         return False, total_bytes, "cancelled"
 
-    ok, err = _validate_downloaded_exe(dst, total_bytes)
+    check_fn = validator or _validate_downloaded_exe
+    ok, err = check_fn(dst, total_bytes)
     if not ok:
         return False, total_bytes, err
     if progress_cb:
@@ -2611,6 +2762,7 @@ def _download_update_curl(
     total_hint: int,
     progress_cb: Optional[Callable[[int, int, str], None]],
     cancel_event: Optional[threading.Event],
+    validator: Optional[Callable[[Path, int], tuple[bool, str]]] = None,
 ) -> tuple[bool, str]:
     dst.unlink(missing_ok=True)
     cmd = [
@@ -2681,7 +2833,8 @@ def _download_update_curl(
         dst.unlink(missing_ok=True)
         return False, f"curl ({proc.returncode}): {err_txt or 'ошибка загрузки'}"
 
-    ok, err = _validate_downloaded_exe(dst, total_hint)
+    check_fn = validator or _validate_downloaded_exe
+    ok, err = check_fn(dst, total_hint)
     if not ok:
         return False, err
     size = dst.stat().st_size
@@ -2693,6 +2846,20 @@ def _download_update_curl(
 
 def _escape_bat_val(val: str) -> str:
     return val.replace("%", "%%")
+
+
+def _bat_pid_wait_lines(tag: str, pid: int, next_label: str, ping_cmd: str) -> list[str]:
+    return [
+        f"set /a wait_{tag}=0",
+        f":wait_{tag}_loop",
+        'set "ALIVE="',
+        f'for /f "tokens=2 delims=," %%P in (\'%SystemRoot%\\System32\\tasklist.exe /nh /fo csv /fi "PID eq {pid}" 2^>nul\') do if "%%~P"=="{pid}" set "ALIVE=1"',
+        f"if not defined ALIVE goto {next_label}",
+        f"set /a wait_{tag}+=1",
+        f"if %wait_{tag}% GEQ 30 goto {next_label}",
+        ping_cmd,
+        f"goto wait_{tag}_loop",
+    ]
 
 
 def _build_update_bat(new_exe: Path, target_exe: Path, child_pid: int, parent_pid: Optional[int]) -> str:
@@ -2713,24 +2880,11 @@ def _build_update_bat(new_exe: Path, target_exe: Path, child_pid: int, parent_pi
         'echo [%DATE% %TIME%] Updater started > "%LOG_FILE%"',
     ]
 
-    def _append_pid_wait(tag: str, pid: int, next_label: str) -> None:
-        lines.extend([
-            f"set /a wait_{tag}=0",
-            f":wait_{tag}_loop",
-            'set "ALIVE="',
-            f'for /f "tokens=2 delims=," %%P in (\'%SystemRoot%\\System32\\tasklist.exe /nh /fo csv /fi "PID eq {pid}" 2^>nul\') do if "%%~P"=="{pid}" set "ALIVE=1"',
-            f"if not defined ALIVE goto {next_label}",
-            f"set /a wait_{tag}+=1",
-            f"if %wait_{tag}% GEQ 30 goto {next_label}",
-            ping_cmd,
-            f"goto wait_{tag}_loop",
-        ])
-
     has_parent = parent_pid is not None and parent_pid != child_pid
-    _append_pid_wait("child", child_pid, "wait_parent_init" if has_parent else "after_wait")
-    if has_parent:
+    lines.extend(_bat_pid_wait_lines("child", child_pid, "wait_parent_init" if has_parent else "after_wait", ping_cmd))
+    if has_parent and parent_pid is not None:
         lines.append(":wait_parent_init")
-        _append_pid_wait("parent", parent_pid, "after_wait")
+        lines.extend(_bat_pid_wait_lines("parent", parent_pid, "after_wait", ping_cmd))
 
     lines.extend([
         ":after_wait",
@@ -2762,6 +2916,83 @@ def _build_update_bat(new_exe: Path, target_exe: Path, child_pid: int, parent_pi
     return "\r\n".join(lines) + "\r\n"
 
 
+def _build_standalone_update_bat(
+    stage_dir: Path,
+    target_dir: Path,
+    target_exe: Path,
+    child_pid: int,
+    resume_bypass: bool,
+) -> str:
+    log_path = _escape_bat_val(str(Path(tempfile.gettempdir()) / "unfit_zapret_update.log"))
+    stage_s = _escape_bat_val(str(stage_dir))
+    dir_s = _escape_bat_val(str(target_dir))
+    exe_s = _escape_bat_val(str(target_exe))
+    ping_cmd = r"%SystemRoot%\System32\ping.exe -n 2 127.0.0.1 >nul"
+    launch_args = " --resume-bypass" if resume_bypass else ""
+
+    lines = [
+        "@echo off",
+        "chcp 65001 >nul",
+        "setlocal EnableExtensions",
+        f'set "STAGE_DIR={stage_s}"',
+        f'set "TARGET_DIR={dir_s}"',
+        f'set "TARGET_EXE={exe_s}"',
+        f'set "LOG_FILE={log_path}"',
+        'echo [%DATE% %TIME%] Standalone updater started > "%LOG_FILE%"',
+    ]
+    lines.extend(_bat_pid_wait_lines("child", child_pid, "after_wait", ping_cmd))
+    lines.extend([
+        ":after_wait",
+        ping_cmd,
+        "set /a tries=0",
+        ":replace_loop",
+        r'%SystemRoot%\System32\robocopy.exe "%STAGE_DIR%" "%TARGET_DIR%" /E /IS /IT /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul 2>&1',
+        "if not errorlevel 8 goto launch_new",
+        "set /a tries+=1",
+        "if %tries% GEQ 15 goto replace_fail",
+        ping_cmd,
+        "goto replace_loop",
+        ":launch_new",
+        'rmdir /s /q "%STAGE_DIR%" >nul 2>&1',
+        'echo [%DATE% %TIME%] Standalone replaced OK >> "%LOG_FILE%"',
+        'cd /d "%TARGET_DIR%"',
+        f'start "" "%TARGET_EXE%"{launch_args}',
+        ping_cmd,
+        '(goto) 2>nul & del /f /q "%~f0" >nul 2>&1',
+        ":replace_fail",
+        'rmdir /s /q "%STAGE_DIR%" >nul 2>&1',
+        'echo [%DATE% %TIME%] Standalone replace failed after 15 attempts >> "%LOG_FILE%"',
+        'cd /d "%TARGET_DIR%"',
+        f'if exist "%TARGET_EXE%" start "" "%TARGET_EXE%"{launch_args}',
+        '(goto) 2>nul & del /f /q "%~f0" >nul 2>&1',
+    ])
+    return "\r\n".join(lines) + "\r\n"
+
+
+def _download_with_fallback(
+    asset_url: str,
+    dst: Path,
+    progress_cb: Optional[Callable[[int, int, str], None]],
+    cancel_event: Optional[threading.Event],
+    validator: Callable[[Path, int], tuple[bool, str]],
+) -> tuple[bool, str]:
+    ok, total_hint, err_msg = _download_update_urllib(asset_url, dst, progress_cb, cancel_event, validator=validator)
+    if ok:
+        return True, ""
+    if err_msg == "cancelled":
+        return False, "Скачивание отменено"
+    if progress_cb:
+        progress_cb(0, total_hint, "Повтор через системный curl...")
+    ok_curl, err_curl = _download_update_curl(asset_url, dst, total_hint, progress_cb, cancel_event, validator=validator)
+    if ok_curl:
+        return True, ""
+    dst.unlink(missing_ok=True)
+    if err_curl == "cancelled":
+        return False, "Скачивание отменено"
+    last_err = err_curl or err_msg
+    return False, f"Ошибка скачивания: {last_err}. Попробуйте включить обход или скачать вручную."
+
+
 def download_and_apply_update(
     asset_url: str,
     progress_cb: Optional[Callable[[int, int, str], None]] = None,
@@ -2769,43 +3000,49 @@ def download_and_apply_update(
 ) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "На Linux обновитесь через архив со страницы релиза"
-    if not asset_url or not asset_url.lower().endswith(".exe"):
-        return False, "В релизе нет подходящего .exe файла"
-
     if not is_compiled_binary():
-        return False, "Автообновление доступно только в скомпилированном .exe"
+        return False, "Автообновление доступно только в скомпилированном приложении"
+    if not can_auto_update(asset_url):
+        return False, "В релизе нет подходящего пакета обновления для текущей установки"
 
     target_exe = get_real_executable()
-    new_exe = target_exe.with_name(target_exe.name + ".new")
-
-    # Проверяем права записи в папку программы до начала скачивания
     probe_file = target_exe.with_name(f".unfit_upd_probe_{os.getpid()}.tmp")
     try:
-        new_exe.unlink(missing_ok=True)
         probe_file.write_bytes(b"ok")
         probe_file.unlink(missing_ok=True)
     except OSError as e:
         return False, f"Нет прав на запись в папку {target_exe.parent}: {e}"
 
-    ok, total_hint, err_msg = _download_update_urllib(asset_url, new_exe, progress_cb, cancel_event)
-    if not ok:
-        if err_msg == "cancelled":
-            return False, "Скачивание отменено"
-        if progress_cb:
-            progress_cb(0, total_hint, "Повтор через системный curl...")
-        ok_curl, err_curl = _download_update_curl(asset_url, new_exe, total_hint, progress_cb, cancel_event)
-        if not ok_curl:
-            new_exe.unlink(missing_ok=True)
-            if err_curl == "cancelled":
-                return False, "Скачивание отменено"
-            last_err = err_curl or err_msg
-            return False, f"Ошибка скачивания: {last_err}. Попробуйте включить обход или скачать вручную."
-
-    raw_parent = (os.environ.get("NUITKA_ONEFILE_PARENT") or "").strip()
-    parent_pid = int(raw_parent) if raw_parent.isdigit() and int(raw_parent) != os.getpid() else None
-
     bat_path = Path(tempfile.gettempdir()) / "unfit_zapret_update.bat"
-    bat_content = _build_update_bat(new_exe, target_exe, os.getpid(), parent_pid)
+    if is_standalone_install() and asset_url.lower().endswith(".zip"):
+        zip_dst = target_exe.with_name("_update_pkg.zip")
+        stage_dir = target_exe.with_name("_update_stage")
+        zip_dst.unlink(missing_ok=True)
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        ok_dl, dl_err = _download_with_fallback(asset_url, zip_dst, progress_cb, cancel_event, _validate_downloaded_zip)
+        if not ok_dl:
+            return False, dl_err
+        if progress_cb:
+            progress_cb(0, 0, "Распаковка обновления...")
+        ok_ext, ext_err = _extract_standalone_update(zip_dst, stage_dir)
+        if not ok_ext:
+            return False, ext_err
+        was_running = is_winws_running()
+        kill_winws(timeout=2.0)
+        stop_tg_proxy_detached()
+        bat_content = _build_standalone_update_bat(stage_dir, target_exe.parent, target_exe, os.getpid(), was_running)
+        done_msg = "Обновление распаковано! Выполняется замена файлов и автоперезапуск..."
+    else:
+        new_exe = target_exe.with_name(target_exe.name + ".new")
+        new_exe.unlink(missing_ok=True)
+        ok_dl, dl_err = _download_with_fallback(asset_url, new_exe, progress_cb, cancel_event, _validate_downloaded_exe)
+        if not ok_dl:
+            return False, dl_err
+        raw_parent = (os.environ.get("NUITKA_ONEFILE_PARENT") or "").strip()
+        parent_pid = int(raw_parent) if raw_parent.isdigit() and int(raw_parent) != os.getpid() else None
+        bat_content = _build_update_bat(new_exe, target_exe, os.getpid(), parent_pid)
+        done_msg = "Обновление скачано! Выполняется замена и автоперезапуск..."
+
     try:
         bat_path.write_text(bat_content, encoding="utf-8")
         subprocess.Popen(
@@ -2816,6 +3053,6 @@ def download_and_apply_update(
             stderr=subprocess.DEVNULL,
             close_fds=True,
         )
-        return True, "Обновление скачано! Выполняется замена и автоперезапуск..."
+        return True, done_msg
     except Exception as e:
         return False, f"Не удалось запустить обновление: {e}"

@@ -1693,6 +1693,11 @@ class MainWindow(QMainWindow):
         btn_clear_log.clicked.connect(lambda: self.log_view.clear())
         top.addWidget(btn_mk_shortcut)
         top.addWidget(btn_open_dir)
+        if core.IS_WINDOWS:
+            btn_defender = QPushButton("Защитник Windows", objectName="SecondaryBtn")
+            btn_defender.setToolTip("Открыть настройки Безопасности Windows, чтобы при желании вручную добавить папку программы в исключения")
+            btn_defender.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("windowsdefender://threatsettings")))
+            top.addWidget(btn_defender)
         top.addWidget(btn_clear_log)
         lay.addLayout(top)
 
@@ -2219,7 +2224,7 @@ class MainWindow(QMainWindow):
             self.lbl_update_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
             self.append_log(f"Найдено обновление Unfit Zapret: v{latest}")
 
-            can_auto_upd = core.IS_WINDOWS and self._latest_asset_url.lower().endswith(".exe") and core.is_compiled_binary()
+            can_auto_upd = core.can_auto_update(self._latest_asset_url)
             prompt_text = (
                 f"Вышла новая версия Unfit Zapret v{latest} (у вас v{core.APP_VERSION}).\n\nСкачать, установить и автоматически перезапустить приложение?"
                 if can_auto_upd
@@ -2248,7 +2253,7 @@ class MainWindow(QMainWindow):
             self.lbl_update_status.setText("Отмена скачивания...")
             return
 
-        if core.IS_WINDOWS and self._latest_asset_url.lower().endswith(".exe") and core.is_compiled_binary():
+        if core.can_auto_update(self._latest_asset_url):
             self.nav_buttons[5].setChecked(True)
             self._switch_page(5)
             self.btn_sb_update.setEnabled(False)
@@ -2844,6 +2849,8 @@ def main():
 
     server.newConnection.connect(_on_new_conn)
     win.show()
+    if "--resume-bypass" in sys.argv[1:]:
+        QTimer.singleShot(500, lambda: (not core.is_winws_running()) and win._on_toggle_bypass())
     sys.exit(app.exec())
 
 

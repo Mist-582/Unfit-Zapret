@@ -12,6 +12,7 @@ ROOT_PARENT = WORK_DIR.parent
 OUTPUT_ZIP = ROOT_PARENT / "Unfit-Zapret.zip"
 EMBEDDED_ZIP = WORK_DIR / "embedded_assets.zip"
 NUITKA_EXE = ROOT_PARENT / "_nuitka_out" / "Unfit-Zapret.exe"
+NUITKA_DIST = ROOT_PARENT / "_nuitka_out" / "zapret_manager.dist"
 WIN_X86_BIN = ROOT_PARENT / "_nuitka_out" / "win_x86_bin"
 RELEASE_DIR = ROOT_PARENT / "_release_assets"
 ZAPRET_ZIP_URL = "https://github.com/bol-van/zapret/releases/download/v72.13/zapret-v72.13.zip"
@@ -67,7 +68,54 @@ def _resolve_win64_exe() -> Path:
     return NUITKA_EXE
 
 
+def _win64_bin_files() -> list[Path]:
+    bin_dir = WORK_DIR / "bin"
+    if not bin_dir.exists():
+        return []
+    out: list[Path] = []
+    for f in sorted(bin_dir.iterdir()):
+        if not f.is_file() or f.name == "]" or f.name.startswith("nfqws"):
+            continue
+        if f.name in ("winws.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll") or f.suffix.lower() == ".bin":
+            out.append(f)
+    return out
+
+
+def build_win64_standalone_zip(out_dir: Path) -> Path:
+    exe_dist = NUITKA_DIST / "Unfit-Zapret.exe"
+    if not exe_dist.exists():
+        print(f"[ОШИБКА] Standalone-сборка не найдена: {exe_dist}")
+        sys.exit(1)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "Unfit-Zapret-win64.zip"
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for f in sorted(NUITKA_DIST.rglob("*")):
+            if not f.is_file():
+                continue
+            if f.name.lower() == "embedded_assets.zip" or f.suffix.lower() == ".pyc" or "__pycache__" in f.parts:
+                continue
+            rel = f.relative_to(NUITKA_DIST).as_posix()
+            zf.write(f, rel)
+        for f in _win64_bin_files():
+            zf.write(f, f"bin/{f.name}")
+        for f in _list_files():
+            zf.write(f, f"lists/{f.name}")
+        for extra in ("app_icon.ico", "README.md"):
+            src = WORK_DIR / extra
+            if src.is_file():
+                zf.write(src, extra)
+    print(f"[OK] Архив Windows x64 (standalone): {out_path} ({out_path.stat().st_size / (1024 * 1024):.1f} MB)")
+    return out_path
+
+
 def build_zip() -> Path:
+    if (NUITKA_DIST / "Unfit-Zapret.exe").exists():
+        pkg = build_win64_standalone_zip(RELEASE_DIR)
+        shutil.copy2(pkg, OUTPUT_ZIP)
+        print(f"[OK] Копия архива Windows x64: {OUTPUT_ZIP}")
+        return OUTPUT_ZIP
+
     exe_path = _resolve_win64_exe()
     if not exe_path.exists():
         print("[ОШИБКА] Unfit-Zapret.exe не найден!")
@@ -160,15 +208,23 @@ def _parse_out_dir() -> Path:
 def build_all_platforms() -> None:
     out_dir = _parse_out_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
-    exe_src = _resolve_win64_exe()
-    if not exe_src.exists():
-        print("[ОШИБКА] Unfit-Zapret.exe не найден!")
-        sys.exit(1)
+    stale_exe = out_dir / "Unfit-Zapret.exe"
+    if stale_exe.exists():
+        stale_exe.unlink()
 
-    shutil.copy2(exe_src, out_dir / "Unfit-Zapret.exe")
-    print(f"[OK] Windows x64/ARM64 exe: {out_dir / 'Unfit-Zapret.exe'}")
+    if (NUITKA_DIST / "Unfit-Zapret.exe").exists():
+        pkg = build_win64_standalone_zip(out_dir)
+        shutil.copy2(pkg, OUTPUT_ZIP)
+        print(f"[OK] Копия архива Windows x64: {OUTPUT_ZIP}")
+    else:
+        exe_src = _resolve_win64_exe()
+        if not exe_src.exists():
+            print("[ОШИБКА] Standalone-сборка или Unfit-Zapret.exe не найдены!")
+            sys.exit(1)
+        shutil.copy2(exe_src, out_dir / "Unfit-Zapret.exe")
+        print(f"[OK] Windows x64/ARM64 exe: {out_dir / 'Unfit-Zapret.exe'}")
+        build_zip()
 
-    build_zip()
     if WIN_X86_BIN.exists() or "--fetch-win-x86" in sys.argv[1:]:
         build_win_x86_zip(out_dir, fetch="--fetch-win-x86" in sys.argv[1:])
     for arch in LINUX_ARCHES:
