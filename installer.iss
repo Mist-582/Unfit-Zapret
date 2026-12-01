@@ -65,7 +65,7 @@ Name: "{autoprograms}\Unfit Zapret"; Filename: "{app}\Unfit-Zapret.exe"; Working
 Name: "{autodesktop}\Unfit Zapret"; Filename: "{app}\Unfit-Zapret.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Unfit-Zapret.exe"; Description: "{cm:LaunchProgram,Unfit Zapret}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Unfit-Zapret.exe"; Description: "{cm:LaunchProgram,Unfit Zapret}"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
 Filename: "{app}\Unfit-Zapret.exe"; Parameters: "--stop"; Flags: runhidden; RunOnceId: "StopUnfitZapret"
