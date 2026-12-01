@@ -2,7 +2,9 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret](https://github.com/bol-van/zapret) `winws` / `nfqws` и PyQt6).
 
-## Возможности (v2.2.1)
+## Возможности (v2.2.2)
+- **Steam, Epic Games, Fortnite и Discord Media/Демка:** расширенный обход Steam, Epic Games / Fortnite (убраны блокирующие исключения, добавлены CDN/EOS/EAC-домены), исправлена загрузка картинок и вложений Discord (`cdn.discordapp.com/attachments/`, `media.discordapp.net`, `images-ext-*.discordapp.net`) и демонстрации экрана (`50000–65535` + TCP Media/CDN)
+- **Расширенные списки доменов и Telegram:** полная база доменов Discord, Steam, Epic/Fortnite, игр, AI, GitHub/CDN и всех доменов Telegram + ретрансляторов локального WS-моста (`list-telegram.txt` + `list-general.txt`)
 - **20 актуальных стратегий обхода DPI 2026 года:** 12 свежих пресетов (`ALT13 Sochi`, `ALT11 Sferum 664 + STUN2`, `EXP 480`, `Fake TLS Auto`, `ALT9 Ozon`, `ALT7 SNIExt+1`) и 8 кастомных стратегий `[Unfit AI-1..8]` против ML/ИИ-анализаторов ТСПУ
 - **Двойной обход Telegram:** DPI-десинхронизация (`list-telegram.txt`, `ipset-telegram.txt`, порт `5222`) + улучшенный **Telegram WS-Мост** (`127.0.0.1:1443`, пре-пул WebSocket, обход блокировок по Cloudflare на порту 443/80 и кнопка самопроверки)
 - **Встроенный DNS-AI (`dns-ai.ru`):** включение шифрованного DNS в один клик с проверкой доступности резолверов (нативный DoH на Windows 11, DNS-AI.exe на Windows 10, DoT на Linux) и исключением доменов Antigravity OAuth/API и IP DNS-AI от DPI-десинхронизации

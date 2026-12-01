@@ -516,7 +516,7 @@ class AutoTuneWorker(QObject):
                 return
 
             if core.IS_LINUX:
-                fw_ok, fw_err = core.setup_linux_firewall("443,19294-19344,50000-50100")
+                fw_ok, fw_err = core.setup_linux_firewall("443,19294-19344,50000-65535")
                 if not fw_ok:
                     self.log_msg.emit(f"[ОШИБКА] {fw_err}")
                     aborted_by_error = True
@@ -586,7 +586,7 @@ class AutoTuneWorker(QObject):
                     self.step_result.emit(idx, False, False, False, note)
                     core.cleanup_windivert()
                     if core.IS_LINUX:
-                        core.setup_linux_firewall("443,19294-19344,50000-50100")
+                        core.setup_linux_firewall("443,19294-19344,50000-65535")
                     time.sleep(0.3)
                     continue
 
@@ -605,7 +605,7 @@ class AutoTuneWorker(QObject):
                     pass
                 core.kill_winws(timeout=1.5)
                 if core.IS_LINUX and idx < total and not self._stop_requested:
-                    core.setup_linux_firewall("443,19294-19344,50000-50100")
+                    core.setup_linux_firewall("443,19294-19344,50000-65535")
 
                 ok_cnt = int(yt_ok) + int(ds_ok) + int(tg_ok)
                 if ok_cnt == 3:
@@ -1529,8 +1529,8 @@ class MainWindow(QMainWindow):
         u_lay.setSpacing(8)
         u_lay.addWidget(QLabel("2. Диапазон UDP портов (Discord Voice)", objectName="SectionTitle"))
         self.udp_group = QButtonGroup(self)
-        self.rb_udp_narrow = QRadioButton("NARROW (50000–50100) — низкий пинг и VPN")
-        self.rb_udp_wide = QRadioButton("WIDE (50000–65535) — все порты Discord Voice")
+        self.rb_udp_narrow = QRadioButton("NARROW (Discord Voice + Демка L7) — безопасен для игр и VPN")
+        self.rb_udp_wide = QRadioButton("WIDE (50000–65535 + WebRTC DTLS) — усиленный для стримов/демок")
         self.rb_udp_disabled = QRadioButton("DISABLED — отключить UDP-обход голоса")
         for rb in (self.rb_udp_narrow, self.rb_udp_wide, self.rb_udp_disabled):
             self.udp_group.addButton(rb)

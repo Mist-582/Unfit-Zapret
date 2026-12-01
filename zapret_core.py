@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.2.2"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -847,10 +847,8 @@ def ensure_files_exist() -> None:
 
 
 def resolve_udp_ports(udp_mode: str) -> tuple[str, str]:
-    if udp_mode == "wide":
+    if udp_mode in ("wide", "narrow"):
         return "443,19294-19344,50000-65535", "19294-19344,50000-65535"
-    if udp_mode == "narrow":
-        return "443,19294-19344,50000-50100", "19294-19344,50000-50100"
     return "443,19294-19344,12", "19294-19344,12"
 
 
@@ -954,6 +952,21 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--dpi-desync-fake-discord={discord_udp}",
         f"--dpi-desync-fake-stun={discord_udp}",
         "--new",
+    ]
+    if udp_mode == "wide":
+        args.extend([
+            # UDP Discord Stream/WebRTC Extended
+            f"--filter-udp={udp_voice_filter}",
+            f'--ipset-exclude={(LISTS_DIR / "ipset-exclude.txt").as_posix()}',
+            f'--ipset-exclude={(LISTS_DIR / "ipset-exclude-user.txt").as_posix()}',
+            "--dpi-desync=fake",
+            "--dpi-desync-any-protocol=1",
+            "--dpi-desync-cutoff=n3",
+            "--dpi-desync-repeats=6",
+            f"--dpi-desync-fake-unknown-udp={discord_udp}",
+            "--new",
+        ])
+    args.extend([
         # UDP 443 General
         "--filter-udp=443",
         f'--hostlist={(LISTS_DIR / "list-general.txt").as_posix()}',
@@ -968,8 +981,16 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         "--new",
         # TCP Discord Media
         "--filter-tcp=2053,2083,2087,2096,8443",
-        "--hostlist-domains=discord.media",
+        "--hostlist-domains=discord.media,discord.gg,discord.com,discordapp.com,discordapp.net",
+        "--ip-id=zero",
         *google_fake_args,
+        *strat_parts,
+        "--new",
+        # TCP Discord CDN & Media (443)
+        "--filter-tcp=443",
+        "--hostlist-domains=cdn.discordapp.com,media.discordapp.net,images-ext-1.discordapp.net,images-ext-2.discordapp.net,attachments.discordapp.net,discordcdn.com,discord.media,discord-attachments-uploads-prd.storage.googleapis.com",
+        "--ip-id=zero",
+        *gen_fake_args,
         *strat_parts,
         "--new",
         # TCP Google & Gemini
@@ -984,7 +1005,7 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         *google_fake_args,
         *strat_parts,
         "--new",
-    ]
+    ])
 
     if tg_dpi_bypass:
         tg_unknown_fake = [f"--dpi-desync-fake-unknown={tls_sferum}"] if uses_fake else []
