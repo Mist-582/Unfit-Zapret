@@ -4,6 +4,7 @@ yt3.googleusercontent.com
 googlevideo.com
 jnn-pa.googleapis.com
 stable.dl2.discordapp.net
+discord-attachments-uploads-prd.storage.googleapis.com
 wide-youtube.l.google.com
 youtube-nocookie.com
 youtube-ui.l.google.com
