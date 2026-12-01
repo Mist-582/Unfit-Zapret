@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.3.2"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -2462,9 +2462,9 @@ def can_auto_update(asset_url: str) -> bool:
     if not (IS_WINDOWS and is_compiled_binary() and asset_url):
         return False
     low = asset_url.lower()
-    if is_standalone_install():
-        return low.endswith(".zip") and "win-x86" not in low
-    return low.endswith(".exe")
+    if low.endswith(".zip") and "win-x86" not in low:
+        return True
+    return (not is_standalone_install()) and low.endswith(".exe")
 
 
 def check_github_update(timeout: int = 5) -> dict:
@@ -2927,6 +2927,7 @@ def _build_standalone_update_bat(
     target_exe: Path,
     child_pid: int,
     resume_bypass: bool,
+    parent_pid: Optional[int] = None,
 ) -> str:
     log_path = _escape_bat_val(str(Path(tempfile.gettempdir()) / "unfit_zapret_update.log"))
     stage_s = _escape_bat_val(str(stage_dir))
@@ -2945,7 +2946,11 @@ def _build_standalone_update_bat(
         f'set "LOG_FILE={log_path}"',
         'echo [%DATE% %TIME%] Standalone updater started > "%LOG_FILE%"',
     ]
-    lines.extend(_bat_pid_wait_lines("child", child_pid, "after_wait", ping_cmd))
+    has_parent = parent_pid is not None and parent_pid != child_pid
+    lines.extend(_bat_pid_wait_lines("child", child_pid, "wait_parent_init" if has_parent else "after_wait", ping_cmd))
+    if has_parent and parent_pid is not None:
+        lines.append(":wait_parent_init")
+        lines.extend(_bat_pid_wait_lines("parent", parent_pid, "after_wait", ping_cmd))
     lines.extend([
         ":after_wait",
         ping_cmd,
@@ -3018,8 +3023,11 @@ def download_and_apply_update(
     except OSError as e:
         return False, f"Нет прав на запись в папку {target_exe.parent}: {e}"
 
+    raw_parent = (os.environ.get("NUITKA_ONEFILE_PARENT") or "").strip()
+    parent_pid = int(raw_parent) if raw_parent.isdigit() and int(raw_parent) != os.getpid() else None
+
     bat_path = Path(tempfile.gettempdir()) / "unfit_zapret_update.bat"
-    if is_standalone_install() and asset_url.lower().endswith(".zip"):
+    if asset_url.lower().endswith(".zip"):
         zip_dst = target_exe.with_name("_update_pkg.zip")
         stage_dir = target_exe.with_name("_update_stage")
         zip_dst.unlink(missing_ok=True)
@@ -3035,7 +3043,14 @@ def download_and_apply_update(
         was_running = is_winws_running()
         kill_winws(timeout=2.0)
         stop_tg_proxy_detached()
-        bat_content = _build_standalone_update_bat(stage_dir, target_exe.parent, target_exe, os.getpid(), was_running)
+        bat_content = _build_standalone_update_bat(
+            stage_dir,
+            target_exe.parent,
+            target_exe,
+            os.getpid(),
+            was_running,
+            parent_pid=parent_pid,
+        )
         done_msg = "Обновление распаковано! Выполняется замена файлов и автоперезапуск..."
     else:
         new_exe = target_exe.with_name(target_exe.name + ".new")
@@ -3043,8 +3058,6 @@ def download_and_apply_update(
         ok_dl, dl_err = _download_with_fallback(asset_url, new_exe, progress_cb, cancel_event, _validate_downloaded_exe)
         if not ok_dl:
             return False, dl_err
-        raw_parent = (os.environ.get("NUITKA_ONEFILE_PARENT") or "").strip()
-        parent_pid = int(raw_parent) if raw_parent.isdigit() and int(raw_parent) != os.getpid() else None
         bat_content = _build_update_bat(new_exe, target_exe, os.getpid(), parent_pid)
         done_msg = "Обновление скачано! Выполняется замена и автоперезапуск..."
 

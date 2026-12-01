@@ -64,6 +64,7 @@ from PyQt6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -478,6 +479,82 @@ class UpdateWorker(QObject):
             self.finished_res.emit(bool(ok), str(msg))
         except Exception as e:
             self.finished_res.emit(False, str(e))
+
+
+class UpdateChoiceDialog(QDialog):
+    def __init__(self, latest_ver: str, current_ver: str, can_auto_update: bool, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.choice = "decline"
+        self.setWindowTitle("Доступно обновление")
+        self.setModal(True)
+        self.setMinimumWidth(460)
+        self.setStyleSheet(
+            "QDialog { background-color: #12091B; border: 1px solid #3D1C44; border-radius: 12px; }"
+            "QLabel { background: transparent; }"
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 22, 24, 22)
+        root.setSpacing(12)
+
+        badge = QLabel("ДОСТУПНО ОБНОВЛЕНИЕ")
+        badge.setStyleSheet("color: #FBBF24; font-size: 11px; font-weight: 800; letter-spacing: 0.8px;")
+        root.addWidget(badge)
+
+        ver_txt = f"v{latest_ver}" if latest_ver else "Новая версия"
+        title = QLabel(f"Unfit Zapret {ver_txt}")
+        title.setStyleSheet("color: #FFF5F7; font-size: 20px; font-weight: 800;")
+        root.addWidget(title)
+
+        sub = QLabel(f"Установлена версия: v{current_ver}")
+        sub.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 600;")
+        root.addWidget(sub)
+
+        desc_txt = (
+            "Автообновление скачает пакет с GitHub, обновит файлы программы с сохранением "
+            "ваших настроек (zapret_config.json) и пользовательских списков (*-user.txt), "
+            "после чего автоматически перезапустит приложение."
+            if can_auto_update
+            else "Для текущей платформы или запуска из исходников выберите «Перейти на GitHub», "
+            "чтобы скачать свежий пакет релиза вручную."
+        )
+        desc = QLabel(desc_txt)
+        desc.setWordWrap(True)
+        desc.setStyleSheet("color: #E2D9F0; font-size: 13px; line-height: 1.4;")
+        root.addWidget(desc)
+
+        root.addSpacing(4)
+
+        if can_auto_update:
+            btn_install = QPushButton("Установить обновление", objectName="PrimaryStart")
+            btn_install.setMinimumHeight(42)
+            btn_install.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_install.clicked.connect(lambda: self._pick("install"))
+            root.addWidget(btn_install)
+            btn_install.setDefault(True)
+
+        bottom_row = QHBoxLayout()
+        bottom_row.setSpacing(10)
+
+        btn_gh = QPushButton("Перейти на GitHub", objectName="PrimaryStart" if not can_auto_update else "SecondaryBtn")
+        btn_gh.setMinimumHeight(38)
+        btn_gh.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_gh.clicked.connect(lambda: self._pick("github"))
+        if not can_auto_update:
+            btn_gh.setDefault(True)
+
+        btn_decline = QPushButton("Отказаться", objectName="SecondaryBtn")
+        btn_decline.setMinimumHeight(38)
+        btn_decline.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_decline.clicked.connect(lambda: self._pick("decline"))
+
+        bottom_row.addWidget(btn_gh, 1)
+        bottom_row.addWidget(btn_decline, 1)
+        root.addLayout(bottom_row)
+
+    def _pick(self, choice: str):
+        self.choice = choice
+        self.accept() if choice != "decline" else self.reject()
 
 
 class AutoTuneWorker(QObject):
@@ -1756,24 +1833,29 @@ class MainWindow(QMainWindow):
         dev_head.addLayout(dev_info, 1)
         dev_lay.addLayout(dev_head)
 
-        upd_row = QHBoxLayout()
-        upd_row.setSpacing(10)
+        upd_box = QVBoxLayout()
+        upd_box.setSpacing(8)
         self.lbl_update_status = QLabel(f"Текущая версия: v{core.APP_VERSION}")
         self.lbl_update_status.setObjectName("Muted")
         self.lbl_update_status.setWordWrap(True)
-        self.btn_check_update = QPushButton("Проверить обновления", objectName="SecondaryBtn")
-        self.btn_check_update.clicked.connect(lambda: self._on_check_updates(silent=False))
-        self.btn_open_release = QPushButton("Автообновление", objectName="PrimaryStart")
+        upd_box.addWidget(self.lbl_update_status)
+
+        upd_btns = QHBoxLayout()
+        upd_btns.setSpacing(10)
+        self.btn_open_release = QPushButton("Установить обновление", objectName="PrimaryStart")
         self.btn_open_release.setVisible(False)
         self.btn_open_release.clicked.connect(self._on_open_update_release)
-        self.btn_open_github_page = QPushButton("Открыть GitHub", objectName="SecondaryBtn")
+        self.btn_open_github_page = QPushButton("Перейти на GitHub", objectName="SecondaryBtn")
         self.btn_open_github_page.setVisible(False)
         self.btn_open_github_page.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self._latest_release_url)))
-        upd_row.addWidget(self.lbl_update_status, 1)
-        upd_row.addWidget(self.btn_open_release)
-        upd_row.addWidget(self.btn_open_github_page)
-        upd_row.addWidget(self.btn_check_update)
-        dev_lay.addLayout(upd_row)
+        self.btn_check_update = QPushButton("Проверить обновления", objectName="SecondaryBtn")
+        self.btn_check_update.clicked.connect(lambda: self._on_check_updates(silent=False))
+        upd_btns.addWidget(self.btn_open_release)
+        upd_btns.addWidget(self.btn_open_github_page)
+        upd_btns.addWidget(self.btn_check_update)
+        upd_btns.addStretch()
+        upd_box.addLayout(upd_btns)
+        dev_lay.addLayout(upd_box)
 
         links_grid = QGridLayout()
         links_grid.setSpacing(10)
@@ -2223,7 +2305,7 @@ class MainWindow(QMainWindow):
             can_auto_upd = core.can_auto_update(self._latest_asset_url)
             self.btn_sb_update.setText(f"Обновление v{latest}")
             self.btn_sb_update.setVisible(True)
-            self.btn_open_release.setText(f"Автообновление v{latest}" if can_auto_upd else f"Скачать v{latest}")
+            self.btn_open_release.setText(f"Установить v{latest}" if can_auto_upd else "Перейти на GitHub")
             self.btn_open_release.setVisible(True)
             self.btn_open_github_page.setVisible(can_auto_upd)
             self.lbl_update_status.setText(f"Доступна новая версия: v{latest} (текущая v{core.APP_VERSION})")
@@ -2246,36 +2328,12 @@ class MainWindow(QMainWindow):
 
     def _prompt_update_choice(self, latest: str):
         can_auto_upd = core.can_auto_update(self._latest_asset_url)
-        box = QMessageBox(self)
-        box.setWindowTitle("Доступно обновление")
-        box.setIcon(QMessageBox.Icon.Information)
-        ver_label = f"v{latest}" if latest else "новая версия"
-        if can_auto_upd:
-            box.setText(
-                f"Вышла новая версия Unfit Zapret {ver_label} (у вас v{core.APP_VERSION}).\n\n"
-                "Выберите способ обновления: скачать и установить автоматически или открыть страницу релиза на GitHub."
-            )
-            btn_auto = box.addButton("Автообновление", QMessageBox.ButtonRole.AcceptRole)
-            btn_gh = box.addButton("Открыть GitHub", QMessageBox.ButtonRole.ActionRole)
-            box.addButton("Позже", QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(btn_auto)
-            box.exec()
-            clicked = box.clickedButton()
-            if clicked == btn_auto:
-                self._start_auto_update()
-            elif clicked == btn_gh:
-                QDesktopServices.openUrl(QUrl(self._latest_release_url))
-        else:
-            box.setText(
-                f"Вышла новая версия Unfit Zapret {ver_label} (у вас v{core.APP_VERSION}).\n\n"
-                "Открыть страницу релиза на GitHub?"
-            )
-            btn_gh = box.addButton("Открыть GitHub", QMessageBox.ButtonRole.AcceptRole)
-            box.addButton("Позже", QMessageBox.ButtonRole.RejectRole)
-            box.setDefaultButton(btn_gh)
-            box.exec()
-            if box.clickedButton() == btn_gh:
-                QDesktopServices.openUrl(QUrl(self._latest_release_url))
+        dlg = UpdateChoiceDialog(latest, core.APP_VERSION, can_auto_upd, self)
+        dlg.exec()
+        if dlg.choice == "install":
+            self._start_auto_update()
+        elif dlg.choice == "github":
+            QDesktopServices.openUrl(QUrl(self._latest_release_url))
 
     def _start_auto_update(self):
         if self._update_worker is not None or not core.can_auto_update(self._latest_asset_url):
@@ -2350,9 +2408,7 @@ class MainWindow(QMainWindow):
         can_auto_upd = core.can_auto_update(self._latest_asset_url)
         self.btn_sb_update.setText(f"Обновление{ver_suffix}" if ver_suffix else "Обновление!")
         self.btn_open_release.setText(
-            (f"Автообновление{ver_suffix}" if can_auto_upd else f"Скачать{ver_suffix}")
-            if ver_suffix
-            else ("Автообновление" if can_auto_upd else "Открыть GitHub")
+            f"Установить{ver_suffix}" if can_auto_upd else "Перейти на GitHub"
         )
 
         if "отменено" in msg.lower():
