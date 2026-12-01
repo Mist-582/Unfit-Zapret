@@ -1154,7 +1154,7 @@ class MainWindow(QMainWindow):
 
         self.btn_sb_update = QPushButton("Обновление!", objectName="PrimaryStart")
         self.btn_sb_update.setVisible(False)
-        self.btn_sb_update.clicked.connect(self._on_open_update_release)
+        self.btn_sb_update.clicked.connect(self._on_sidebar_update_clicked)
         sb_layout.addWidget(self.btn_sb_update)
 
         sb_status_card = QFrame(objectName="MiniCard")
@@ -1763,11 +1763,15 @@ class MainWindow(QMainWindow):
         self.lbl_update_status.setWordWrap(True)
         self.btn_check_update = QPushButton("Проверить обновления", objectName="SecondaryBtn")
         self.btn_check_update.clicked.connect(lambda: self._on_check_updates(silent=False))
-        self.btn_open_release = QPushButton("Обновить на GitHub", objectName="PrimaryStart")
+        self.btn_open_release = QPushButton("Автообновление", objectName="PrimaryStart")
         self.btn_open_release.setVisible(False)
         self.btn_open_release.clicked.connect(self._on_open_update_release)
+        self.btn_open_github_page = QPushButton("Открыть GitHub", objectName="SecondaryBtn")
+        self.btn_open_github_page.setVisible(False)
+        self.btn_open_github_page.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self._latest_release_url)))
         upd_row.addWidget(self.lbl_update_status, 1)
         upd_row.addWidget(self.btn_open_release)
+        upd_row.addWidget(self.btn_open_github_page)
         upd_row.addWidget(self.btn_check_update)
         dev_lay.addLayout(upd_row)
 
@@ -2216,34 +2220,81 @@ class MainWindow(QMainWindow):
             self._latest_version = latest
             self._latest_release_url = info["url"]
             self._latest_asset_url = info.get("asset_url", "")
+            can_auto_upd = core.can_auto_update(self._latest_asset_url)
             self.btn_sb_update.setText(f"Обновление v{latest}")
             self.btn_sb_update.setVisible(True)
-            self.btn_open_release.setText(f"Обновить до v{latest}")
+            self.btn_open_release.setText(f"Автообновление v{latest}" if can_auto_upd else f"Скачать v{latest}")
             self.btn_open_release.setVisible(True)
+            self.btn_open_github_page.setVisible(can_auto_upd)
             self.lbl_update_status.setText(f"Доступна новая версия: v{latest} (текущая v{core.APP_VERSION})")
             self.lbl_update_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
             self.append_log(f"Найдено обновление Unfit Zapret: v{latest}")
-
-            can_auto_upd = core.can_auto_update(self._latest_asset_url)
-            prompt_text = (
-                f"Вышла новая версия Unfit Zapret v{latest} (у вас v{core.APP_VERSION}).\n\nСкачать, установить и автоматически перезапустить приложение?"
-                if can_auto_upd
-                else f"Вышла новая версия Unfit Zapret v{latest} (у вас v{core.APP_VERSION}).\n\nОткрыть страницу релиза на GitHub?"
-            )
-            ans = QMessageBox.question(
-                self,
-                "Доступно обновление",
-                prompt_text,
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            )
-            if ans == QMessageBox.StandardButton.Yes:
-                self._on_open_update_release()
+            self._prompt_update_choice(latest)
         elif info.get("ok"):
             self.lbl_update_status.setText(f"Установлена актуальная версия: v{core.APP_VERSION}")
             self.lbl_update_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 600;")
         else:
             if not silent:
                 self.lbl_update_status.setText(f"Версия v{core.APP_VERSION} ({info.get('error', 'офлайн')})")
+
+    def _on_sidebar_update_clicked(self):
+        if self._update_worker is not None:
+            self.nav_buttons[5].setChecked(True)
+            self._switch_page(5)
+            return
+        self._prompt_update_choice(self._latest_version)
+
+    def _prompt_update_choice(self, latest: str):
+        can_auto_upd = core.can_auto_update(self._latest_asset_url)
+        box = QMessageBox(self)
+        box.setWindowTitle("Доступно обновление")
+        box.setIcon(QMessageBox.Icon.Information)
+        ver_label = f"v{latest}" if latest else "новая версия"
+        if can_auto_upd:
+            box.setText(
+                f"Вышла новая версия Unfit Zapret {ver_label} (у вас v{core.APP_VERSION}).\n\n"
+                "Выберите способ обновления: скачать и установить автоматически или открыть страницу релиза на GitHub."
+            )
+            btn_auto = box.addButton("Автообновление", QMessageBox.ButtonRole.AcceptRole)
+            btn_gh = box.addButton("Открыть GitHub", QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Позже", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_auto)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked == btn_auto:
+                self._start_auto_update()
+            elif clicked == btn_gh:
+                QDesktopServices.openUrl(QUrl(self._latest_release_url))
+        else:
+            box.setText(
+                f"Вышла новая версия Unfit Zapret {ver_label} (у вас v{core.APP_VERSION}).\n\n"
+                "Открыть страницу релиза на GitHub?"
+            )
+            btn_gh = box.addButton("Открыть GitHub", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Позже", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_gh)
+            box.exec()
+            if box.clickedButton() == btn_gh:
+                QDesktopServices.openUrl(QUrl(self._latest_release_url))
+
+    def _start_auto_update(self):
+        if self._update_worker is not None or not core.can_auto_update(self._latest_asset_url):
+            return
+        self.nav_buttons[5].setChecked(True)
+        self._switch_page(5)
+        self.btn_sb_update.setEnabled(False)
+        self.btn_sb_update.setText("Загрузка 0%")
+        self.btn_open_release.setEnabled(True)
+        self.btn_open_release.setText("Отмена")
+        self.btn_open_github_page.setEnabled(False)
+        self.btn_check_update.setEnabled(False)
+        self.lbl_update_status.setText("Подключение к GitHub...")
+        self.append_log("Скачивание обновления с GitHub...")
+        worker = UpdateWorker(self._latest_asset_url)
+        self._update_worker = worker
+        worker.progress.connect(self._on_update_progress, Qt.ConnectionType.QueuedConnection)
+        worker.finished_res.connect(self._after_apply_update, Qt.ConnectionType.QueuedConnection)
+        worker.start()
 
     def _on_open_update_release(self):
         if self._update_worker is not None:
@@ -2254,20 +2305,7 @@ class MainWindow(QMainWindow):
             return
 
         if core.can_auto_update(self._latest_asset_url):
-            self.nav_buttons[5].setChecked(True)
-            self._switch_page(5)
-            self.btn_sb_update.setEnabled(False)
-            self.btn_sb_update.setText("Загрузка 0%")
-            self.btn_open_release.setEnabled(True)
-            self.btn_open_release.setText("Отмена")
-            self.btn_check_update.setEnabled(False)
-            self.lbl_update_status.setText("Подключение к GitHub...")
-            self.append_log("Скачивание обновления с GitHub...")
-            worker = UpdateWorker(self._latest_asset_url)
-            self._update_worker = worker
-            worker.progress.connect(self._on_update_progress, Qt.ConnectionType.QueuedConnection)
-            worker.finished_res.connect(self._after_apply_update, Qt.ConnectionType.QueuedConnection)
-            worker.start()
+            self._start_auto_update()
         else:
             QDesktopServices.openUrl(QUrl(self._latest_release_url))
 
@@ -2293,6 +2331,7 @@ class MainWindow(QMainWindow):
         self.btn_check_update.setEnabled(True)
         self.btn_sb_update.setEnabled(True)
         self.btn_open_release.setEnabled(True)
+        self.btn_open_github_page.setEnabled(True)
 
         if ok:
             self.lbl_update_status.setText("Обновление скачано! Перезапуск...")
@@ -2308,8 +2347,13 @@ class MainWindow(QMainWindow):
             return
 
         ver_suffix = f" v{self._latest_version}" if self._latest_version else ""
+        can_auto_upd = core.can_auto_update(self._latest_asset_url)
         self.btn_sb_update.setText(f"Обновление{ver_suffix}" if ver_suffix else "Обновление!")
-        self.btn_open_release.setText(f"Обновить до{ver_suffix}" if ver_suffix else "Обновить")
+        self.btn_open_release.setText(
+            (f"Автообновление{ver_suffix}" if can_auto_upd else f"Скачать{ver_suffix}")
+            if ver_suffix
+            else ("Автообновление" if can_auto_upd else "Открыть GitHub")
+        )
 
         if "отменено" in msg.lower():
             self.lbl_update_status.setText(
@@ -2829,6 +2873,11 @@ def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setApplicationName(APP_TITLE)
+    ico_file = core.WORK_DIR / "app_icon.ico"
+    if not ico_file.is_file():
+        ico_file = Path(__file__).resolve().parent / "app_icon.ico"
+    if ico_file.is_file():
+        app.setWindowIcon(QIcon(str(ico_file)))
     app.setStyleSheet(APP_STYLESHEET)
 
     if _signal_existing_instance():

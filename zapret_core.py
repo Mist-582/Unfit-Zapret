@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.3.1"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -122,6 +122,11 @@ def is_compiled_binary() -> bool:
 def is_onefile_binary() -> bool:
     if os.environ.get("NUITKA_ONEFILE_BINARY") or os.environ.get("NUITKA_ONEFILE_PARENT"):
         return True
+    if not is_compiled_binary():
+        return get_embedded_assets_zip() is not None
+    exe_dir = get_real_executable().parent
+    if (exe_dir / "PyQt6").is_dir() or any(exe_dir.glob("python3*.dll")):
+        return False
     return get_embedded_assets_zip() is not None
 
 

@@ -239,6 +239,8 @@ if __name__ == "__main__":
         out_dir.mkdir(parents=True, exist_ok=True)
         for arch in LINUX_ARCHES:
             build_linux_tarball(arch, out_dir)
+    elif "--win64" in sys.argv[1:]:
+        build_win64_standalone_zip(out_dir)
     elif "--win-x86" in sys.argv[1:]:
         out_dir.mkdir(parents=True, exist_ok=True)
         build_win_x86_zip(out_dir, fetch=True)

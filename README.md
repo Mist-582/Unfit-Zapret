@@ -2,8 +2,8 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret](https://github.com/bol-van/zapret) `winws` / `nfqws` и PyQt6).
 
-## Возможности (v2.3.0)
-- **Сборка `--standalone` + бесшовные ZIP-обновления:** открытая структура папки (`Unfit-Zapret.exe` без `--onefile` и без вшитого драйвера внутри `.exe`), метаданные PE, сохранение настроек и `*-user.txt` при автообновлении
+## Возможности (v2.3.1)
+- **Сборка `--standalone` + бесшовные ZIP-обновления:** открытая структура папки (`Unfit-Zapret.exe` без `--onefile` и без вшитого драйвера внутри `.exe`), корректная иконка и метаданные PE (`Unfit Zapret v2.3.1.0`), сохранение настроек и `*-user.txt` + выбор между автообновлением и открытием GitHub
 - **Steam, Epic Games, Fortnite и Discord Media/Демка:** расширенный обход Steam, Epic Games / Fortnite (убраны блокирующие исключения, добавлены CDN/EOS/EAC-домены), исправлена загрузка картинок и вложений Discord (`cdn.discordapp.com/attachments/`, `media.discordapp.net`, `images-ext-*.discordapp.net`) и демонстрации экрана (`50000–65535` + TCP Media/CDN)
 - **Расширенные списки доменов и Telegram:** полная база доменов Discord, Steam, Epic/Fortnite, игр, AI, GitHub/CDN и всех доменов Telegram + ретрансляторов локального WS-моста (`list-telegram.txt` + `list-general.txt`)
 - **20 актуальных стратегий обхода DPI 2026 года:** 12 свежих пресетов (`ALT13 Sochi`, `ALT11 Sferum 664 + STUN2`, `EXP 480`, `Fake TLS Auto`, `ALT9 Ozon`, `ALT7 SNIExt+1`) и 8 кастомных стратегий `[Unfit AI-1..8]` против ML/ИИ-анализаторов ТСПУ
@@ -49,9 +49,23 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.3.0.0 --product-version=2.3.0.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.3.1.0 --product-version=2.3.1.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
+
+## Удаление
+1. Остановите обход и при необходимости отключите автозапуск и DNS-AI в интерфейсе программы.
+2. Удалите папку с программой (например, `C:\UnfitZapret`) и ярлык `Unfit Zapret` с рабочего стола.
+
+## Code Signing Policy
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Authors / Committers & Reviewers:** [Mist-582](https://github.com/Mist-582)
+- **Approvers:** [Mist-582](https://github.com/Mist-582)
+- **Privacy Policy:** Unfit Zapret does not collect, store, or transmit personal user data or telemetry. Network requests are limited to user-visible features (checking GitHub releases, optional DNS-AI resolver lookup, optional local Telegram WS-Proxy, and user-initiated connectivity checks).
+
+## Лицензия
+Проект распространяется под лицензией [GNU General Public License v3.0](LICENSE).
 
 ## Ссылки
 - GitHub: https://github.com/Mist-582
