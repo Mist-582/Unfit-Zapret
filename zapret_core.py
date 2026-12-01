@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.3.3"
+APP_VERSION = "2.3.4"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -616,9 +616,11 @@ def setup_linux_firewall(udp_ports: str) -> tuple[bool, str]:
     return False, last_err or "Не найден nftables (nft) или iptables для перехвата NFQUEUE"
 
 
-def kill_winws(timeout: float = 3.0) -> bool:
+def kill_winws(timeout: float = 3.0, unload_driver: bool = True) -> bool:
     if IS_WINDOWS:
         if not is_winws_running():
+            if unload_driver:
+                cleanup_windivert(delete_service=True)
             return True
         try:
             subprocess.run(
@@ -648,19 +650,24 @@ def kill_winws(timeout: float = 3.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if not is_winws_running():
+            if IS_WINDOWS and unload_driver:
+                cleanup_windivert(delete_service=True)
             return True
         time.sleep(0.1)
-    return not is_winws_running()
+    stopped = not is_winws_running()
+    if IS_WINDOWS and stopped and unload_driver:
+        cleanup_windivert(delete_service=True)
+    return stopped
 
 
-def cleanup_windivert() -> None:
+def cleanup_windivert(delete_service: bool = False) -> None:
     if not IS_WINDOWS:
         cleanup_linux_firewall()
         return
     for svc in ("WinDivert", "WinDivert14"):
         try:
             subprocess.run(
-                ["sc", "stop", svc],
+                ["sc.exe", "stop", svc],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=CREATE_NO_WINDOW,
@@ -668,6 +675,19 @@ def cleanup_windivert() -> None:
             )
         except Exception:
             pass
+    if delete_service:
+        time.sleep(0.25)
+        for svc in ("WinDivert", "WinDivert14"):
+            try:
+                subprocess.run(
+                    ["sc.exe", "delete", svc],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=CREATE_NO_WINDOW,
+                    timeout=3,
+                )
+            except Exception:
+                pass
 
 
 def ensure_tg_secret(cfg: dict) -> str:
@@ -1105,7 +1125,7 @@ def start_bypass_background(log_cb: Optional[Callable[[str], None]] = None) -> t
     if not engine_bin.exists():
         return False, f"{engine_name} не найден в {BIN_DIR}"
 
-    kill_winws()
+    kill_winws(unload_driver=False)
     udp_ports, _ = resolve_udp_ports(cfg.get("udp_mode", "narrow"))
     if IS_LINUX:
         fw_ok, fw_info = setup_linux_firewall(udp_ports)
@@ -2881,6 +2901,11 @@ def _build_update_bat(new_exe: Path, target_exe: Path, child_pid: int, parent_pi
 
     lines.extend([
         ":after_wait",
+        r"%SystemRoot%\System32\taskkill.exe /f /im winws.exe >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe stop WinDivert >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe stop WinDivert14 >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe delete WinDivert >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe delete WinDivert14 >nul 2>&1",
         ping_cmd,
         "set /a tries=0",
         ":replace_loop",
@@ -2941,6 +2966,11 @@ def _build_standalone_update_bat(
         lines.extend(_bat_pid_wait_lines("parent", parent_pid, "after_wait", ping_cmd))
     lines.extend([
         ":after_wait",
+        r"%SystemRoot%\System32\taskkill.exe /f /im winws.exe >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe stop WinDivert >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe stop WinDivert14 >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe delete WinDivert >nul 2>&1",
+        r"%SystemRoot%\System32\sc.exe delete WinDivert14 >nul 2>&1",
         ping_cmd,
         "set /a tries=0",
         ":replace_loop",

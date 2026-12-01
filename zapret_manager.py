@@ -680,7 +680,7 @@ class AutoTuneWorker(QObject):
                     proc.wait(timeout=2)
                 except Exception:
                     pass
-                core.kill_winws(timeout=1.5)
+                core.kill_winws(timeout=1.5, unload_driver=False)
                 if core.IS_LINUX and idx < total and not self._stop_requested:
                     core.setup_linux_firewall("443,19294-19344,50000-65535")
 
