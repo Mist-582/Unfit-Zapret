@@ -23,14 +23,17 @@ jobs:
       - name: Build Windows x64 and x86 packages
         shell: pwsh
         run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y }
           $ver = python -c "import re, pathlib; print(re.search(r'APP_VERSION\s*=\s*\"([^\"]+)\"', pathlib.Path('zapret_core.py').read_text(encoding='utf-8')).group(1))"
           python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version="$ver.0" --product-version="$ver.0" --copyright="Mist-582" --output-dir=../_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
           python build_zip.py --win64 --out-dir dist_win
+          python build_zip.py --inno --out-dir dist_win
           python build_zip.py --win-x86 --out-dir dist_win
       - uses: actions/upload-artifact@v4
         with:
           name: windows-packages
           path: |
+            dist_win/Unfit-Zapret-Setup.exe
             dist_win/Unfit-Zapret-win64.zip
             dist_win/Unfit-Zapret-win-x86.zip
 

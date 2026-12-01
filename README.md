@@ -2,8 +2,8 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret](https://github.com/bol-van/zapret) `winws` / `nfqws` и PyQt6).
 
-## Возможности (v2.3.2)
-- **Сборка `--standalone` + бесшовные ZIP-обновления:** открытая структура папки (`Unfit-Zapret.exe` без `--onefile` и без вшитого драйвера внутри `.exe`), корректная иконка и метаданные PE (`Unfit Zapret v2.3.2.0`), сохранение настроек и `*-user.txt` + выбор между автообновлением, переходом на GitHub и отказом
+## Возможности (v2.3.3)
+- **Установщик Inno Setup + `--standalone`:** единый установщик `Unfit-Zapret-Setup.exe` для удобной установки в `C:\UnfitZapret` (без `--onefile` и без самораспаковки в `%TEMP%`), корректная иконка и метаданные PE (`Unfit Zapret v2.3.3.0`), а также `Unfit-Zapret-win64.zip` для бесшовного автообновления с сохранением `zapret_config.json` и `*-user.txt`
 - **Steam, Epic Games, Fortnite и Discord Media/Демка:** расширенный обход Steam, Epic Games / Fortnite (убраны блокирующие исключения, добавлены CDN/EOS/EAC-домены), исправлена загрузка картинок и вложений Discord (`cdn.discordapp.com/attachments/`, `media.discordapp.net`, `images-ext-*.discordapp.net`) и демонстрации экрана (`50000–65535` + TCP Media/CDN)
 - **Расширенные списки доменов и Telegram:** полная база доменов Discord, Steam, Epic/Fortnite, игр, AI, GitHub/CDN и всех доменов Telegram + ретрансляторов локального WS-моста (`list-telegram.txt` + `list-general.txt`)
 - **20 актуальных стратегий обхода DPI 2026 года:** 12 свежих пресетов (`ALT13 Sochi`, `ALT11 Sferum 664 + STUN2`, `EXP 480`, `Fake TLS Auto`, `ALT9 Ozon`, `ALT7 SNIExt+1`) и 8 кастомных стратегий `[Unfit AI-1..8]` против ML/ИИ-анализаторов ТСПУ
@@ -18,7 +18,7 @@
 
 | Платформа | Архитектура | Файл в Releases | Движок |
 | :--- | :--- | :--- | :--- |
-| Windows 10/11 | `x86_64` (64-bit) / `ARM64` | `Unfit-Zapret-win64.zip` | `winws.exe` + `WinDivert64` |
+| Windows 10/11 | `x86_64` (64-bit) / `ARM64` | `Unfit-Zapret-Setup.exe` / `Unfit-Zapret-win64.zip` | `winws.exe` + `WinDivert64` |
 | Windows 10/11 | `x86` (32-bit) | `Unfit-Zapret-win-x86.zip` | `winws.exe` + `WinDivert32` |
 | Linux | `x86_64` (`amd64`) | `Unfit-Zapret-linux-x86_64.tar.gz` | `nfqws` + `nftables`/`iptables` |
 | Linux | `arm64` (`aarch64`, Raspberry Pi / серверы) | `Unfit-Zapret-linux-arm64.tar.gz` | `nfqws` + `nftables`/`iptables` |
@@ -28,8 +28,8 @@
 ## Быстрый старт
 
 ### Windows (64-bit / ARM64)
-1. Скачайте `Unfit-Zapret-win64.zip` из [Releases](https://github.com/Mist-582/Unfit-Zapret/releases/latest) и распакуйте в удобную папку (например, `C:\UnfitZapret`).
-2. Запустите `Unfit-Zapret.exe` от имени администратора — приложение подхватит прошлые настройки и создаст ярлык на рабочем столе; дальнейшие обновления устанавливаются автоматически из интерфейса.
+1. Скачайте **`Unfit-Zapret-Setup.exe`** (установщик, рекомендуется) или portable-архив `Unfit-Zapret-win64.zip` из [Releases](https://github.com/Mist-582/Unfit-Zapret/releases/latest).
+2. Запустите установщик от имени администратора — он установит программу в `C:\UnfitZapret`, настроит права и создаст ярлык на рабочем столе; дальнейшие обновления скачиваются и применяются автоматически из интерфейса.
 
 ### Если сработал Защитник Windows
 Программа использует легитимный open-source драйвер перехвата пакетов `WinDivert64.sys` и утилиту `winws.exe` (как в оригинальном `zapret`). Если Защитник Windows по ошибке блокирует папку программы, откройте **Безопасность Windows → Защита от вирусов и угроз → Управление настройками → Исключения** (или нажмите кнопку **«Защитник Windows»** на вкладке «Логи и файлы») и добавьте папку установки (например, `C:\UnfitZapret`) вручную.
@@ -49,7 +49,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.3.2.0 --product-version=2.3.2.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.3.3.0 --product-version=2.3.3.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.3.2"
+APP_VERSION = "2.3.3"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -2464,7 +2464,7 @@ def can_auto_update(asset_url: str) -> bool:
     low = asset_url.lower()
     if low.endswith(".zip") and "win-x86" not in low:
         return True
-    return (not is_standalone_install()) and low.endswith(".exe")
+    return (not is_standalone_install()) and low.endswith(".exe") and "setup" not in low
 
 
 def check_github_update(timeout: int = 5) -> dict:
@@ -2508,7 +2508,7 @@ def check_github_update(timeout: int = 5) -> dict:
                     if "win-x86" in aname:
                         asset_url = str(asset.get("browser_download_url") or "")
                         break
-            elif is_standalone_install():
+            else:
                 for asset in assets:
                     aname = str(asset.get("name", "")).lower()
                     if "win64" in aname and aname.endswith(".zip"):
@@ -2523,21 +2523,9 @@ def check_github_update(timeout: int = 5) -> dict:
                 if not asset_url:
                     for asset in assets:
                         aname = str(asset.get("name", "")).lower()
-                        if aname.endswith(".exe"):
+                        if aname.endswith(".exe") and "setup" not in aname:
                             asset_url = str(asset.get("browser_download_url") or "")
                             break
-            if not asset_url:
-                for asset in assets:
-                    aname = str(asset.get("name", "")).lower()
-                    if aname.endswith(".exe"):
-                        asset_url = str(asset.get("browser_download_url") or "")
-                        break
-            if not asset_url and arch != "x86":
-                for asset in assets:
-                    aname = str(asset.get("name", "")).lower()
-                    if "win64" in aname and aname.endswith(".zip"):
-                        asset_url = str(asset.get("browser_download_url") or "")
-                        break
         else:
             target_tag = f"linux-{arch}"
             for asset in assets:

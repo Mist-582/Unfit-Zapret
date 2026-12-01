@@ -1,11 +1,15 @@
 import io
+import os
+import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import time
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Optional
 
 WORK_DIR = Path(__file__).resolve().parent
 ROOT_PARENT = WORK_DIR.parent
@@ -216,6 +220,7 @@ def build_all_platforms() -> None:
         pkg = build_win64_standalone_zip(out_dir)
         shutil.copy2(pkg, OUTPUT_ZIP)
         print(f"[OK] Копия архива Windows x64: {OUTPUT_ZIP}")
+        build_win64_inno_setup(out_dir)
     else:
         exe_src = _resolve_win64_exe()
         if not exe_src.exists():
@@ -231,6 +236,59 @@ def build_all_platforms() -> None:
         build_linux_tarball(arch, out_dir)
 
 
+def _read_app_version() -> str:
+    core_file = WORK_DIR / "zapret_core.py"
+    if core_file.is_file():
+        m = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', core_file.read_text(encoding="utf-8"))
+        if m:
+            return m.group(1)
+    return "2.3.3"
+
+
+def _find_iscc() -> Optional[Path]:
+    which_iscc = shutil.which("ISCC") or shutil.which("iscc")
+    candidates = [
+        which_iscc,
+        str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "Programs/Inno Setup 6/ISCC.exe"),
+        r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        r"C:\Program Files\Inno Setup 6\ISCC.exe",
+    ]
+    for c in candidates:
+        if c and Path(c).is_file():
+            return Path(c)
+    return None
+
+
+def build_win64_inno_setup(out_dir: Path) -> Optional[Path]:
+    iss_path = WORK_DIR / "installer.iss"
+    if not iss_path.is_file() or not (NUITKA_DIST / "Unfit-Zapret.exe").is_file():
+        return None
+    iscc = _find_iscc()
+    if iscc is None:
+        print("[ПРЕДУПРЕЖДЕНИЕ] Inno Setup 6 (ISCC.exe) не найден, пропуск сборки Setup.exe")
+        return None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ver = _read_app_version()
+    cmd = [
+        str(iscc),
+        "/Q",
+        f"/DMyAppVersion={ver}",
+        f"/DMyDistDir={NUITKA_DIST}",
+        f"/DMyOutDir={out_dir}",
+        str(iss_path),
+    ]
+    res = subprocess.run(cmd, cwd=str(WORK_DIR), capture_output=True, text=True)
+    if res.returncode != 0:
+        print("[ОШИБКА] Ошибка сборки Inno Setup:", res.stdout, res.stderr)
+        sys.exit(res.returncode)
+    setup_exe = out_dir / "Unfit-Zapret-Setup.exe"
+    if not setup_exe.is_file():
+        print("[ОШИБКА] Unfit-Zapret-Setup.exe не создан!")
+        sys.exit(1)
+    print(f"[OK] Установщик Windows x64 (Inno Setup): {setup_exe} ({setup_exe.stat().st_size / (1024 * 1024):.1f} MB)")
+    return setup_exe
+
+
 if __name__ == "__main__":
     out_dir = _parse_out_dir()
     if "--assets" in sys.argv[1:]:
@@ -241,6 +299,8 @@ if __name__ == "__main__":
             build_linux_tarball(arch, out_dir)
     elif "--win64" in sys.argv[1:]:
         build_win64_standalone_zip(out_dir)
+    elif "--inno" in sys.argv[1:]:
+        build_win64_inno_setup(out_dir)
     elif "--win-x86" in sys.argv[1:]:
         out_dir.mkdir(parents=True, exist_ok=True)
         build_win_x86_zip(out_dir, fetch=True)
