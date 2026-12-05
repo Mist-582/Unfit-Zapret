@@ -678,7 +678,7 @@ class AutoTuneWorker(QObject):
                 with ThreadPoolExecutor(max_workers=3) as pool:
                     f_yt = pool.submit(core.check_url, "https://www.youtube.com", 4)
                     f_ds = pool.submit(core.check_url, "https://discord.com/api/v10/gateway", 4)
-                    f_cdn = pool.submit(core.check_url, "https://cdn.discordapp.com", 4)
+                    f_cdn = pool.submit(core.check_url, "https://media.discordapp.net", 4)
                     yt_ok, yt_code = f_yt.result()
                     ds_ok, ds_code = f_ds.result()
                     cdn_ok, cdn_code = f_cdn.result()
@@ -705,7 +705,7 @@ class AutoTuneWorker(QObject):
                     note = "Не пробило"
 
                 self.log_msg.emit(
-                    f"  -> YouTube: {'OK' if yt_ok else 'FAIL'} ({yt_code}) | Discord: {'OK' if ds_ok else 'FAIL'} ({ds_code}) | DS CDN: {'OK' if cdn_ok else 'FAIL'} ({cdn_code})"
+                    f"  -> YouTube: {'OK' if yt_ok else 'FAIL'} ({yt_code}) | Discord: {'OK' if ds_ok else 'FAIL'} ({ds_code}) | DS Media: {'OK' if cdn_ok else 'FAIL'} ({cdn_code})"
                 )
                 results.append({"index": idx, "strategy": strat, "yt": yt_ok, "ds": ds_ok, "cdn": cdn_ok, "note": note})
                 self.step_result.emit(idx, yt_ok, ds_ok, cdn_ok, note)
@@ -1452,6 +1452,39 @@ class MainWindow(QMainWindow):
         dns_lay.addLayout(dns_btns)
         lay.addWidget(dns_card)
 
+        ds_hosts_card = QFrame(objectName="Card")
+        ds_hosts_lay = QVBoxLayout(ds_hosts_card)
+        ds_hosts_lay.setContentsMargins(18, 14, 18, 14)
+        ds_hosts_lay.setSpacing(8)
+        ds_hosts_top = QHBoxLayout()
+        ds_hosts_top.setSpacing(10)
+        ds_hosts_lbl = QLabel("Фикс картинок Discord (hosts)", objectName="SectionTitle")
+        ds_hosts_lbl.setWordWrap(True)
+        ds_hosts_top.addWidget(ds_hosts_lbl, 1)
+        self.dash_ds_hosts_status = QLabel("● Отключён")
+        self.dash_ds_hosts_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+        ds_hosts_top.addWidget(self.dash_ds_hosts_status)
+        ds_hosts_lay.addLayout(ds_hosts_top)
+
+        ds_hosts_sub = QLabel(
+            "Обходит IP-бан провайдера на media.discordapp.net и images-ext-*.discordapp.net через файл hosts",
+            objectName="Muted",
+        )
+        ds_hosts_sub.setWordWrap(True)
+        ds_hosts_lay.addWidget(ds_hosts_sub)
+
+        ds_hosts_btns = QHBoxLayout()
+        ds_hosts_btns.setSpacing(6)
+        self.btn_ds_hosts_toggle = QPushButton("Включить", objectName="AccentBtn")
+        self.btn_ds_hosts_toggle.clicked.connect(self._on_toggle_discord_hosts)
+        self.btn_ds_hosts_refresh = QPushButton("Подобрать IP", objectName="SecondaryBtn")
+        self.btn_ds_hosts_refresh.clicked.connect(self._on_refresh_discord_hosts)
+        ds_hosts_btns.addWidget(self.btn_ds_hosts_toggle)
+        ds_hosts_btns.addWidget(self.btn_ds_hosts_refresh)
+        ds_hosts_btns.addStretch(1)
+        ds_hosts_lay.addLayout(ds_hosts_btns)
+        lay.addWidget(ds_hosts_card)
+
         test_card = QFrame(objectName="Card")
         test_lay = QVBoxLayout(test_card)
         test_lay.setContentsMargins(18, 16, 18, 16)
@@ -1540,7 +1573,7 @@ class MainWindow(QMainWindow):
 
         self.tune_table = QTableWidget(len(core.STRATEGIES), 6)
         self.tune_table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.tune_table.setHorizontalHeaderLabels(["#", "Стратегия", "YouTube", "Discord", "DS CDN", "Результат"])
+        self.tune_table.setHorizontalHeaderLabels(["#", "Стратегия", "YouTube", "Discord", "DS Media", "Результат"])
         self.tune_table.setAlternatingRowColors(True)
         self.tune_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tune_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -2201,6 +2234,57 @@ class MainWindow(QMainWindow):
         self.append_log(f"DoH-адрес скопирован: {core.DNS_AI_TEMPLATE}")
         QMessageBox.information(self, "DNS-AI", f"Адрес DoH скопирован в буфер:\n{core.DNS_AI_TEMPLATE}")
 
+    def _refresh_discord_hosts_ui(self):
+        st = core.get_discord_hosts_status()
+        if st["enabled"]:
+            self.dash_ds_hosts_status.setText(f"● Активен ({len(st['ips'])} IP)")
+            self.dash_ds_hosts_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
+            self.btn_ds_hosts_toggle.setText("Отключить")
+            want_obj = "DangerStop"
+        else:
+            self.dash_ds_hosts_status.setText("● Отключён")
+            self.dash_ds_hosts_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+            self.btn_ds_hosts_toggle.setText("Включить")
+            want_obj = "AccentBtn"
+        if self.btn_ds_hosts_toggle.objectName() != want_obj:
+            self.btn_ds_hosts_toggle.setObjectName(want_obj)
+            self.btn_ds_hosts_toggle.style().unpolish(self.btn_ds_hosts_toggle)
+            self.btn_ds_hosts_toggle.style().polish(self.btn_ds_hosts_toggle)
+
+    def _on_toggle_discord_hosts(self):
+        st = core.get_discord_hosts_status()
+        self.btn_ds_hosts_toggle.setEnabled(False)
+        self.btn_ds_hosts_refresh.setEnabled(False)
+        self.btn_ds_hosts_toggle.setText("Применение...")
+        if st["enabled"]:
+            self.append_log("Удаление записей Discord из файла hosts...")
+            self._run_bg(core.disable_discord_hosts_fix, self._after_discord_hosts_change)
+        else:
+            self.append_log("Подбор доступных IP для media.discordapp.net и запись в hosts...")
+            self._run_bg(core.enable_discord_hosts_fix, self._after_discord_hosts_change)
+
+    def _on_refresh_discord_hosts(self):
+        self.btn_ds_hosts_toggle.setEnabled(False)
+        self.btn_ds_hosts_refresh.setEnabled(False)
+        self.append_log("Переподбор рабочих IP для картинок Discord (hosts)...")
+        self._run_bg(core.enable_discord_hosts_fix, self._after_discord_hosts_change)
+
+    def _after_discord_hosts_change(self, res):
+        self.btn_ds_hosts_toggle.setEnabled(True)
+        self.btn_ds_hosts_refresh.setEnabled(True)
+        self._refresh_discord_hosts_ui()
+        ok_call, payload = res
+        if ok_call:
+            ok, msg = payload
+            self.append_log(msg)
+            if ok:
+                QMessageBox.information(self, "Фикс картинок Discord", msg)
+            else:
+                QMessageBox.warning(self, "Фикс картинок Discord", msg)
+        else:
+            self.append_log(f"Ошибка фикса Discord hosts: {payload}")
+            QMessageBox.warning(self, "Фикс картинок Discord", str(payload))
+
     def _on_create_shortcut(self):
         ok, msg = core.create_desktop_shortcut()
         self.append_log(msg)
@@ -2265,6 +2349,7 @@ class MainWindow(QMainWindow):
         self.sb_strat_lbl.setText(f"Стратегия: #{idx if idx else '?'}")
         self._refresh_tg_ui()
         self._refresh_dns_ai_ui()
+        self._refresh_discord_hosts_ui()
 
         info = core.get_autorun_info()
         if info["enabled"]:

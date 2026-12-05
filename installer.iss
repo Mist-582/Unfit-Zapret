@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4.2"
+  #define MyAppVersion "2.4.3"
 #endif
 #ifndef MyDistDir
   #define MyDistDir "..\_nuitka_out\zapret_manager.dist"

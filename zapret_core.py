@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.4.2"
+APP_VERSION = "2.4.3"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -284,6 +284,21 @@ STRATEGIES: list[dict[str, str]] = [
         "name": "[Unfit v2-8] Triple-Fake Zero256 + SeqOvl 336 (Strict ISP)",
         "desc": "Тройной фейк (zero4 + zero256 + Sferum) с seqovl 336 и Double QUIC для жёстких сетей",
         "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:repeats=6 --lua-desync=fake:blob=zero256:tcp_seq=-10000:repeats=4 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=10,midsld:seqovl=336:seqovl_pattern=tls_sferum --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
+    },
+    {
+        "name": "ALT9 Hostfakesplit Ozon (Flowseal 2.0)",
+        "desc": "Hostfakesplit под ozon.ru с tcp_ts=-600000 и tcp_md5 (порт пресета ALT9 для zapret2)",
+        "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4",
+    },
+    {
+        "name": "ALT6 Multisplit 681 Google (Flowseal 2.0)",
+        "desc": "Чистый multisplit pos=1,seqovl=681 под шаблон Google ClientHello без фейков",
+        "args": "--payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google",
+    },
+    {
+        "name": "ALT8 Fake Default TLS Badseq 2 (Flowseal 2.0)",
+        "desc": "Лёгкий фейк fake_default_tls с tcp_seq=2, tcp_ack=-66000 и tcp_ts_up",
+        "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6 --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6",
     },
     {
         "name": "ALT14 Multidisorder STUN2 + Sochi (Flowseal 2.0)",
@@ -1340,7 +1355,7 @@ def check_url(url: str, timeout: int = 4) -> tuple[bool, str]:
             **_subproc_hidden_kwargs(),
         )
         code = res.stdout.strip()
-        ok = code in {"200", "204", "301", "302", "307", "308", "403"}
+        ok = code in {"200", "204", "301", "302", "307", "308", "403", "404"}
         return ok, code if code and code != "000" else "TIMEOUT"
     except Exception as e:
         return False, str(e)
@@ -3217,3 +3232,162 @@ def download_and_apply_update(
         return True, done_msg
     except Exception as e:
         return False, f"Не удалось запустить обновление: {e}"
+
+
+DISCORD_HOSTS_START = "# >>> Unfit-Zapret Discord Media Fix >>>"
+DISCORD_HOSTS_END = "# <<< Unfit-Zapret Discord Media Fix <<<"
+DISCORD_HOSTS_DOMAINS = (
+    "media.discordapp.net",
+    "images-ext-1.discordapp.net",
+    "images-ext-2.discordapp.net",
+    "cdn.discordapp.com",
+    "attachments.discordapp.net",
+    "discord.com",
+    "updates.discord.com",
+)
+DISCORD_HOSTS_CANDIDATE_IPS = (
+    "162.159.138.232",
+    "162.159.137.232",
+    "162.159.135.232",
+    "162.159.136.232",
+    "162.159.128.233",
+    "162.159.133.233",
+    "162.159.134.233",
+    "162.159.135.233",
+)
+
+
+def get_system_hosts_path() -> Path:
+    if IS_WINDOWS:
+        sys_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        return sys_root / "System32" / "drivers" / "etc" / "hosts"
+    return Path("/etc/hosts")
+
+
+def _strip_discord_hosts_block(text: str) -> str:
+    out_lines: list[str] = []
+    inside = False
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if stripped == DISCORD_HOSTS_START:
+            inside = True
+            continue
+        if stripped == DISCORD_HOSTS_END:
+            inside = False
+            continue
+        if not inside:
+            out_lines.append(raw)
+    while out_lines and not out_lines[-1].strip():
+        out_lines.pop()
+    return ("\n".join(out_lines) + "\n") if out_lines else ""
+
+
+def _flush_dns_cache() -> None:
+    try:
+        if IS_WINDOWS:
+            subprocess.run(
+                ["ipconfig", "/flushdns"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW,
+                timeout=5,
+            )
+        elif shutil.which("resolvectl"):
+            subprocess.run(
+                ["resolvectl", "flush-caches"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+    except Exception:
+        pass
+
+
+def probe_discord_hosts_ips(timeout: float = 1.5, max_ips: int = 4) -> list[str]:
+    def _probe_one(ip: str) -> tuple[float, str] | None:
+        started = time.monotonic()
+        try:
+            with socket.create_connection((ip, 443), timeout=timeout):
+                return (time.monotonic() - started, ip)
+        except OSError:
+            return None
+
+    hits: list[tuple[float, str]] = []
+    with ThreadPoolExecutor(max_workers=len(DISCORD_HOSTS_CANDIDATE_IPS)) as pool:
+        futs = [pool.submit(_probe_one, ip) for ip in DISCORD_HOSTS_CANDIDATE_IPS]
+        for fut in as_completed(futs):
+            res = fut.result()
+            if res is not None:
+                hits.append(res)
+    hits.sort(key=lambda item: item[0])
+    chosen = [ip for _, ip in hits[:max_ips]]
+    return chosen if chosen else list(DISCORD_HOSTS_CANDIDATE_IPS[:max_ips])
+
+
+def get_discord_hosts_status(hosts_path: Optional[Path] = None) -> dict:
+    hp = hosts_path or get_system_hosts_path()
+    ips: list[str] = []
+    enabled = False
+    try:
+        if hp.is_file():
+            txt = hp.read_text(encoding="utf-8", errors="ignore")
+            inside = False
+            for raw in txt.splitlines():
+                s = raw.strip()
+                if s == DISCORD_HOSTS_START:
+                    inside = True
+                    enabled = True
+                    continue
+                if s == DISCORD_HOSTS_END:
+                    inside = False
+                    continue
+                if inside and s and not s.startswith("#"):
+                    parts = s.split()
+                    if parts and parts[0] not in ips:
+                        ips.append(parts[0])
+    except OSError:
+        pass
+    return {"enabled": enabled, "ips": ips, "path": str(hp)}
+
+
+def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path] = None) -> tuple[bool, str]:
+    hp = hosts_path or get_system_hosts_path()
+    ips = probe_discord_hosts_ips() if auto_probe else list(DISCORD_HOSTS_CANDIDATE_IPS[:4])
+    block_lines = [DISCORD_HOSTS_START]
+    for ip in ips:
+        for dom in DISCORD_HOSTS_DOMAINS:
+            block_lines.append(f"{ip} {dom}")
+    block_lines.append(DISCORD_HOSTS_END)
+
+    try:
+        existing = hp.read_text(encoding="utf-8", errors="ignore") if hp.is_file() else ""
+        cleaned = _strip_discord_hosts_block(existing)
+        sep = "\n" if cleaned else ""
+        new_text = cleaned + sep + "\n".join(block_lines) + "\n"
+        hp.parent.mkdir(parents=True, exist_ok=True)
+        hp.write_text(new_text, encoding="utf-8")
+    except PermissionError:
+        return False, "Нужны права Администратора для записи в файл hosts"
+    except OSError as e:
+        return False, f"Ошибка записи hosts: {e}"
+
+    _flush_dns_cache()
+    return True, f"Фикс картинок Discord включён через hosts ({len(ips)} IP: {', '.join(ips)})"
+
+
+def disable_discord_hosts_fix(hosts_path: Optional[Path] = None) -> tuple[bool, str]:
+    hp = hosts_path or get_system_hosts_path()
+    try:
+        if hp.is_file():
+            existing = hp.read_text(encoding="utf-8", errors="ignore")
+            cleaned = _strip_discord_hosts_block(existing)
+            if cleaned != existing:
+                hp.write_text(cleaned, encoding="utf-8")
+    except PermissionError:
+        return False, "Нужны права Администратора для изменения файла hosts"
+    except OSError as e:
+        return False, f"Ошибка очистки hosts: {e}"
+
+    _flush_dns_cache()
+    return True, "Фикс картинок Discord отключён, записи из hosts удалены"
+
