@@ -19,7 +19,7 @@ NUITKA_EXE = ROOT_PARENT / "_nuitka_out" / "Unfit-Zapret.exe"
 NUITKA_DIST = ROOT_PARENT / "_nuitka_out" / "zapret_manager.dist"
 WIN_X86_BIN = ROOT_PARENT / "_nuitka_out" / "win_x86_bin"
 RELEASE_DIR = ROOT_PARENT / "_release_assets"
-ZAPRET_ZIP_URL = "https://github.com/bol-van/zapret/releases/download/v72.13/zapret-v72.13.zip"
+ZAPRET_ZIP_URL = "https://github.com/bol-van/zapret2/releases/download/v1.0.8/zapret2-v1.0.8.zip"
 
 COMMON_SOURCES = [
     "zapret_core.py",
@@ -47,6 +47,13 @@ def _list_files() -> list[Path]:
     return [f for f in sorted(lists_dir.iterdir()) if f.is_file()]
 
 
+def _lua_files() -> list[Path]:
+    lua_dir = WORK_DIR / "lua"
+    if not lua_dir.exists():
+        return []
+    return [f for f in sorted(lua_dir.iterdir()) if f.is_file() and f.suffix.lower() == ".lua"]
+
+
 def build_embedded_assets() -> Path:
     with zipfile.ZipFile(EMBEDDED_ZIP, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         bin_dir = WORK_DIR / "bin"
@@ -54,6 +61,8 @@ def build_embedded_assets() -> Path:
             for f in sorted(bin_dir.iterdir()):
                 if f.is_file() and f.name != "]":
                     zf.write(f, f"bin/{f.name}")
+        for f in _lua_files():
+            zf.write(f, f"lua/{f.name}")
         for f in _list_files():
             zf.write(f, f"lists/{f.name}")
         ico = WORK_DIR / "app_icon.ico"
@@ -80,7 +89,7 @@ def _win64_bin_files() -> list[Path]:
     for f in sorted(bin_dir.iterdir()):
         if not f.is_file() or f.name == "]" or f.name.startswith("nfqws"):
             continue
-        if f.name in ("winws.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll") or f.suffix.lower() == ".bin":
+        if f.name in ("winws2.exe", "winws.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll") or f.suffix.lower() == ".bin":
             out.append(f)
     return out
 
@@ -103,6 +112,8 @@ def build_win64_standalone_zip(out_dir: Path) -> Path:
             zf.write(f, rel)
         for f in _win64_bin_files():
             zf.write(f, f"bin/{f.name}")
+        for f in _lua_files():
+            zf.write(f, f"lua/{f.name}")
         for f in _list_files():
             zf.write(f, f"lists/{f.name}")
         for extra in ("app_icon.ico", "README.md"):
@@ -141,7 +152,7 @@ def _add_tar_bytes(tf: tarfile.TarFile, arcname: str, data: bytes, mode: int = 0
 
 def build_linux_tarball(arch: str, out_dir: Path) -> Path:
     out_path = out_dir / f"Unfit-Zapret-linux-{arch}.tar.gz"
-    nfqws_bin = WORK_DIR / "bin" / f"nfqws-linux-{arch}"
+    nfqws_bin = WORK_DIR / "bin" / f"nfqws2-linux-{arch}"
     if not nfqws_bin.exists():
         raise FileNotFoundError(f"Бинарник не найден: {nfqws_bin}")
 
@@ -155,9 +166,11 @@ def build_linux_tarball(arch: str, out_dir: Path) -> Path:
         if sh_src.exists():
             sh_data = sh_src.read_bytes().replace(b"\r\n", b"\n")
             _add_tar_bytes(tf, f"{prefix}/start_linux.sh", sh_data, 0o755)
-        _add_tar_bytes(tf, f"{prefix}/bin/nfqws-linux-{arch}", nfqws_bin.read_bytes(), 0o755)
+        _add_tar_bytes(tf, f"{prefix}/bin/nfqws2-linux-{arch}", nfqws_bin.read_bytes(), 0o755)
         for p in _bin_payloads():
             _add_tar_bytes(tf, f"{prefix}/bin/{p.name}", p.read_bytes(), 0o644)
+        for p in _lua_files():
+            _add_tar_bytes(tf, f"{prefix}/lua/{p.name}", p.read_bytes(), 0o644)
         for p in _list_files():
             _add_tar_bytes(tf, f"{prefix}/lists/{p.name}", p.read_bytes(), 0o644)
     print(f"[OK] Архив Linux ({arch}): {out_path} ({out_path.stat().st_size / 1024:.0f} KB)")
@@ -165,7 +178,7 @@ def build_linux_tarball(arch: str, out_dir: Path) -> Path:
 
 
 def _ensure_win_x86_bins(target_dir: Path) -> None:
-    req_bins = ("winws.exe", "WinDivert.dll", "WinDivert32.sys", "cygwin1.dll")
+    req_bins = ("winws2.exe", "WinDivert.dll", "WinDivert32.sys", "cygwin1.dll")
     if all((target_dir / b).exists() for b in req_bins):
         return
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -174,12 +187,15 @@ def _ensure_win_x86_bins(target_dir: Path) -> None:
         buf = io.BytesIO(resp.read())
     with zipfile.ZipFile(buf) as zf:
         for b in req_bins:
-            (target_dir / b).write_bytes(zf.read(f"zapret-v72.13/binaries/windows-x86/{b}"))
+            member = next((n for n in zf.namelist() if n.endswith(f"/binaries/windows-x86/{b}")), None)
+            if not member:
+                raise FileNotFoundError(f"В архиве zapret2 не найден windows-x86/{b}")
+            (target_dir / b).write_bytes(zf.read(member))
 
 
 def build_win_x86_zip(out_dir: Path, fetch: bool = False) -> Path:
     out_path = out_dir / "Unfit-Zapret-win-x86.zip"
-    req_bins = ("winws.exe", "WinDivert.dll", "WinDivert32.sys", "cygwin1.dll")
+    req_bins = ("winws2.exe", "WinDivert.dll", "WinDivert32.sys", "cygwin1.dll")
     if fetch:
         _ensure_win_x86_bins(WIN_X86_BIN)
     for b in req_bins:
@@ -195,6 +211,8 @@ def build_win_x86_zip(out_dir: Path, fetch: bool = False) -> Path:
             zf.write(WIN_X86_BIN / b, f"bin/{b}")
         for p in _bin_payloads():
             zf.write(p, f"bin/{p.name}")
+        for p in _lua_files():
+            zf.write(p, f"lua/{p.name}")
         for p in _list_files():
             zf.write(p, f"lists/{p.name}")
     print(f"[OK] Архив Windows x86: {out_path} ({out_path.stat().st_size / 1024:.0f} KB)")
@@ -242,7 +260,7 @@ def _read_app_version() -> str:
         m = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', core_file.read_text(encoding="utf-8"))
         if m:
             return m.group(1)
-    return "2.3.3"
+    return "2.4.0"
 
 
 def _find_iscc() -> Optional[Path]:

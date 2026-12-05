@@ -1,29 +1,24 @@
 # Unfit Zapret
 
-Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret](https://github.com/bol-van/zapret) `winws` / `nfqws` и PyQt6).
+Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.3.4)
-- **Установщик Inno Setup + `--standalone`:** единый установщик `Unfit-Zapret-Setup.exe` для удобной установки в `C:\UnfitZapret` (с автоматической выгрузкой драйвера `WinDivert` при обновлении, удалении и выходе), корректная иконка и метаданные PE (`Unfit Zapret v2.3.4.0`), а также `Unfit-Zapret-win64.zip` для бесшовного автообновления с сохранением `zapret_config.json` и `*-user.txt`
-- **Steam, Epic Games, Fortnite и Discord Media/Демка:** расширенный обход Steam, Epic Games / Fortnite (убраны блокирующие исключения, добавлены CDN/EOS/EAC-домены), исправлена загрузка картинок и вложений Discord (`cdn.discordapp.com/attachments/`, `media.discordapp.net`, `images-ext-*.discordapp.net`) и демонстрации экрана (`50000–65535` + TCP Media/CDN)
-- **Расширенные списки доменов и Telegram:** полная база доменов Discord, Steam, Epic/Fortnite, игр, AI, GitHub/CDN и всех доменов Telegram + ретрансляторов локального WS-моста (`list-telegram.txt` + `list-general.txt`)
-- **20 актуальных стратегий обхода DPI 2026 года:** 12 свежих пресетов (`ALT13 Sochi`, `ALT11 Sferum 664 + STUN2`, `EXP 480`, `Fake TLS Auto`, `ALT9 Ozon`, `ALT7 SNIExt+1`) и 8 кастомных стратегий `[Unfit AI-1..8]` против ML/ИИ-анализаторов ТСПУ
-- **Двойной обход Telegram:** DPI-десинхронизация (`list-telegram.txt`, `ipset-telegram.txt`, порт `5222`) + улучшенный **Telegram WS-Мост** (`127.0.0.1:1443`, пре-пул WebSocket, обход блокировок по Cloudflare на порту 443/80 и кнопка самопроверки)
-- **Встроенный DNS-AI (`dns-ai.ru`):** включение шифрованного DNS в один клик с проверкой доступности резолверов (нативный DoH на Windows 11, DNS-AI.exe на Windows 10, DoT на Linux) и исключением доменов Antigravity OAuth/API и IP DNS-AI от DPI-десинхронизации
-- **Удобная установка:** ярлык на рабочем столе и автоматическая миграция настроек/пользовательских списков из старых версий (`C:\UnfitZapret`, `C:\ProgramData\UnfitZapret`)
-- **Авто-Тюнинг** с параллельной проверкой YouTube, Discord и Telegram и подбором Fake SNI
-- **Кроссплатформенный автозапуск:** Планировщик задач Windows (`SYSTEM`) и `systemd`-сервис Linux
-- **Умные исключения** и автоматическое обновление прямо из интерфейса
+## Возможности (v2.4.0)
+- **Ядро zapret2 + фишки Flowseal 2.0.0 + свои Lua-протоколы:** переход на `winws2.exe` / `nfqws2`, поддержка **YouTube WS** (`wssize-compensate.lua`, `wssize-retry.lua`, режимы `ws-disorder` / `ws-disorder2` / `ws-fake`), `quic-upgrade.lua` (QUIC v2), 12 новых Lua-стратегий Flowseal 2.0 (`ALT14`, `Fake TLS Auto ALT4`, `ALT11`, `EXP`, ...) и 8 наших кастомных протоколов `[Unfit v2-1..8]` на базе `lua/unfit-protocols.lua` (Phantom QUIC Draft-29, Double QUIC v2+D29, Syndata, Ghost MD5)
+- **Epic Games / Fortnite в исключениях:** все домены Epic Games, Fortnite, Unreal Engine, EasyAntiCheat, Rocket League и Fall Guys вынесены в `list-exclude.txt`, чтобы онлайн-матчи (включая загрузку катки в Fortnite) грузились без сбоев
+- **Исправлена проверка Telegram и Авто-Тюнинга:** на главной Telegram проверяется живым прокси-зондом `tg_proxy.probe_proxy()` (когда запущен локальный WS-Мост), а в Авто-Тюнинге вместо `t.me` проверяется **DS CDN** (`cdn.discordapp.com`), исключая ложные срабатывания
+- **Установщик Inno Setup + `--standalone`:** единый установщик `Unfit-Zapret-Setup.exe` для удобной установки в `C:\UnfitZapret` (с автоматической выгрузкой `WinDivert` при обновлении, удалении и выходе) и `Unfit-Zapret-win64.zip` для бесшовного автообновления с сохранением `zapret_config.json` и `*-user.txt`
+- **Двойной обход Telegram + DNS-AI:** DPI-десинхронизация + локальный Telegram WS-Мост (`127.0.0.1:1443`) + шифрованный DNS-AI (`dns-ai.ru`) в один клик
 
 ## Поддерживаемые ОС и архитектуры
 
 | Платформа | Архитектура | Файл в Releases | Движок |
 | :--- | :--- | :--- | :--- |
-| Windows 10/11 | `x86_64` (64-bit) / `ARM64` | `Unfit-Zapret-Setup.exe` / `Unfit-Zapret-win64.zip` | `winws.exe` + `WinDivert64` |
-| Windows 10/11 | `x86` (32-bit) | `Unfit-Zapret-win-x86.zip` | `winws.exe` + `WinDivert32` |
-| Linux | `x86_64` (`amd64`) | `Unfit-Zapret-linux-x86_64.tar.gz` | `nfqws` + `nftables`/`iptables` |
-| Linux | `arm64` (`aarch64`, Raspberry Pi / серверы) | `Unfit-Zapret-linux-arm64.tar.gz` | `nfqws` + `nftables`/`iptables` |
-| Linux | `armv7` (`armhf`, 32-bit ARM) | `Unfit-Zapret-linux-arm.tar.gz` | `nfqws` + `nftables`/`iptables` |
-| Linux | `x86` (`i686`, 32-bit) | `Unfit-Zapret-linux-x86.tar.gz` | `nfqws` + `nftables`/`iptables` |
+| Windows 10/11 | `x86_64` (64-bit) / `ARM64` | `Unfit-Zapret-Setup.exe` / `Unfit-Zapret-win64.zip` | `winws2.exe` + `WinDivert64` + Lua |
+| Windows 10/11 | `x86` (32-bit) | `Unfit-Zapret-win-x86.zip` | `winws2.exe` + `WinDivert32` + Lua |
+| Linux | `x86_64` (`amd64`) | `Unfit-Zapret-linux-x86_64.tar.gz` | `nfqws2` + `nftables`/`iptables` + Lua |
+| Linux | `arm64` (`aarch64`, Raspberry Pi / серверы) | `Unfit-Zapret-linux-arm64.tar.gz` | `nfqws2` + `nftables`/`iptables` + Lua |
+| Linux | `armv7` (`armhf`, 32-bit ARM) | `Unfit-Zapret-linux-arm.tar.gz` | `nfqws2` + `nftables`/`iptables` + Lua |
+| Linux | `x86` (`i686`, 32-bit) | `Unfit-Zapret-linux-x86.tar.gz` | `nfqws2` + `nftables`/`iptables` + Lua |
 
 ## Быстрый старт
 
@@ -49,7 +44,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.3.4.0 --product-version=2.3.4.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.0.0 --product-version=2.4.0.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

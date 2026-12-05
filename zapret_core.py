@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.3.4"
+APP_VERSION = "2.4.0"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -96,8 +96,13 @@ def _subproc_hidden_kwargs() -> dict:
 
 
 def get_embedded_assets_zip() -> Optional[Path]:
+    src_dir = Path(__file__).resolve().parent
+    if not is_compiled_binary() and (
+        (src_dir / "bin" / "winws2.exe").exists() or (src_dir / "bin" / "winws.exe").exists()
+    ):
+        return None
     candidates = [
-        Path(__file__).resolve().parent / "embedded_assets.zip",
+        src_dir / "embedded_assets.zip",
         Path(sys.executable).resolve().parent / "embedded_assets.zip",
     ]
     if sys.argv and sys.argv[0]:
@@ -179,7 +184,11 @@ def get_work_dir() -> Path:
     if IS_WINDOWS:
         if is_standalone_install():
             return get_real_executable().parent
-        if is_compiled_binary() or (get_embedded_assets_zip() is not None and not (Path(__file__).resolve().parent / "bin" / "winws.exe").exists()):
+        has_local_winws = (
+            (Path(__file__).resolve().parent / "bin" / "winws2.exe").exists()
+            or (Path(__file__).resolve().parent / "bin" / "winws.exe").exists()
+        )
+        if is_compiled_binary() or (get_embedded_assets_zip() is not None and not has_local_winws):
             sys_drive = os.environ.get("SystemDrive", "C:").rstrip("\\/")
             return Path(f"{sys_drive}\\") / "UnfitZapret"
         return Path(__file__).resolve().parent
@@ -198,6 +207,7 @@ def get_work_dir() -> Path:
 
 WORK_DIR = get_work_dir()
 BIN_DIR = WORK_DIR / "bin"
+LUA_DIR = WORK_DIR / "lua"
 LISTS_DIR = WORK_DIR / "lists"
 CONFIG_FILE = WORK_DIR / "zapret_config.json"
 AUTORUN_LOG_FILE = WORK_DIR / "autorun.log"
@@ -211,121 +221,129 @@ else:
 
 def get_engine_binary() -> Path:
     if IS_WINDOWS:
-        return BIN_DIR / "winws.exe"
-    arch_bin = BIN_DIR / f"nfqws-linux-{detect_arch()}"
+        return BIN_DIR / "winws2.exe"
+    arch_bin = BIN_DIR / f"nfqws2-linux-{detect_arch()}"
     if arch_bin.exists():
         return arch_bin
-    plain = BIN_DIR / "nfqws"
+    plain = BIN_DIR / "nfqws2"
     if plain.exists():
         return plain
-    sys_bin = shutil.which("nfqws")
+    sys_bin = shutil.which("nfqws2")
     return Path(sys_bin) if sys_bin else arch_bin
 
 
 def get_engine_name() -> str:
-    return "winws.exe" if IS_WINDOWS else get_engine_binary().name
+    return "winws2.exe" if IS_WINDOWS else get_engine_binary().name
+
+
+YOUTUBE_WS_MODES = {
+    "ws-disorder": "WS Disorder (рекомендуемый)",
+    "ws-disorder2": "WS Disorder 2 (альтернатива)",
+    "ws-fake": "WS Fake + Disorder (строгий ТСПУ)",
+    "disabled": "Выключен",
+}
 
 
 STRATEGIES: list[dict[str, str]] = [
     {
-        "name": "ALT13 Sochi + Hostfakesplit (2026)",
-        "desc": "Лидер 2026: altorder hostfakesplit + TLS Sochi/STUN2 из белых списков РФ",
-        "args": "--dpi-desync=fake,hostfakesplit --dpi-desync-fooling=ts --dpi-desync-hostfakesplit-mod=host=mail.ru,altorder=1 --dpi-desync-repeats=5 --dpi-desync-fake-tls={tls_sochi} --dpi-desync-fake-tls={stun2} --dpi-desync-fake-http={tls_sochi}",
+        "name": "ALT14 Multidisorder STUN2 + Sochi (Flowseal 2.0)",
+        "desc": "Лидер Flowseal 2.0: multidisorder (1,midsld) с фейками STUN2 + Sochi Park и QUIC udplen",
+        "args": "--unfit-quic=udplen --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3 --lua-desync=fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
     },
     {
-        "name": "ALT11 Sferum Overlap 664 + STUN2 (2026)",
-        "desc": "Overlap 664 под Sferum/STUN2 (Flowseal 1.10.4) против жёсткого ТСПУ",
-        "args": "--dpi-desync=fake,multisplit --dpi-desync-split-seqovl=664 --dpi-desync-split-pos=1 --dpi-desync-fooling=ts --dpi-desync-repeats=8 --dpi-desync-split-seqovl-pattern={tls_sferum} --dpi-desync-fake-tls={stun2} --dpi-desync-fake-tls={tls_sferum} --dpi-desync-fake-http={tls_sferum}",
+        "name": "General Multisplit 568 4PDA (Flowseal 2.0)",
+        "desc": "Базовый чистый multisplit 568 с 4PDA ClientHello без фейковых пакетов",
+        "args": "--payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
     },
     {
-        "name": "EXP STUN2 Overlap 480 + Sferum (2026)",
-        "desc": "Экспериментальный быстрый overlap 480 + Sferum для мобильных и проводных сетей",
-        "args": "--dpi-desync=fake,multisplit --dpi-desync-split-seqovl=480 --dpi-desync-split-pos=1 --dpi-desync-fooling=ts --dpi-desync-repeats=4 --dpi-desync-split-seqovl-pattern={stun2} --dpi-desync-fake-tls={tls_sferum} --dpi-desync-fake-http={tls_sferum}",
+        "name": "Fake TLS Auto ALT4 + QUIC Upgrade (Flowseal 2.0)",
+        "desc": "QUIC Upgrade до v2 (0xd06b3343cf) + двойной нулевой фейк и multidisorder",
+        "args": "--unfit-quic=upgrade --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=11 --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:tcp_ack=-66000:repeats=11 --lua-desync=multidisorder:pos=1,midsld --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:tcp_ack=-66000:repeats=11 --lua-desync=multidisorder:pos=1,midsld",
     },
     {
-        "name": "Fake TLS Auto (Multidisorder + Badseq)",
-        "desc": "Двойной нулевой фейк TLS 0x00 + инверсия (!) и multidisorder по midsld",
-        "args": "--dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-repeats=11 --dpi-desync-fooling=badseq --dpi-desync-fake-tls=0x00000000 --dpi-desync-fake-tls=! --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_sferum}",
+        "name": "ALT11 Sferum Overlap 664 + STUN2 (Flowseal 2.0)",
+        "desc": "Overlap 664 под Sferum/STUN2 с tcp_ts=-600000 и двойным Google QUIC",
+        "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_ts=-600000:repeats=8 --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=8 --lua-desync=multisplit:pos=1:seqovl=664:seqovl_pattern=tls_sferum",
     },
     {
-        "name": "Fake TLS Auto ALT (Fakedsplit + Badseq 2)",
-        "desc": "Fakedsplit с автоподбором TLS и badseq=2",
-        "args": "--dpi-desync=fake,fakedsplit --dpi-desync-split-pos=1 --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=2 --dpi-desync-repeats=8 --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_sferum}",
+        "name": "ALT13 Sochi + Hostfakesplit (Flowseal 2.0)",
+        "desc": "Подмена домена mail.ru через hostfakesplit + TLS Sochi/STUN2",
+        "args": "--payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sochi_park:tcp_ts=-600000:repeats=5 --lua-desync=fake:blob=stun2:tcp_ts=-600000:repeats=5 --lua-desync=hostfakesplit:host=mail.ru:disorder_after=endhost-1:tcp_ts=-600000",
     },
     {
-        "name": "Fake TLS Auto ALT2 (Overlap 681 + Badseq 10M)",
-        "desc": "Глубокий overlap 681 + badseq 10M и Fake TLS Mod",
-        "args": "--dpi-desync=fake,multisplit --dpi-desync-split-seqovl=681 --dpi-desync-split-pos=1 --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=10000000 --dpi-desync-repeats=8 --dpi-desync-split-seqovl-pattern={tls_google} --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_sferum}",
+        "name": "ALT10 Multidisorder Zero4 + Sferum (Flowseal 2.0)",
+        "desc": "QUIC Upgrade + zero4/Sferum multidisorder (1,midsld) под жёсткий ТСПУ",
+        "args": "--unfit-quic=upgrade --payload=tls_client_hello,http_req --lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=8 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
     },
     {
-        "name": "Fake TLS Auto ALT3 (Overlap 681 + TS)",
-        "desc": "Overlap 681 с TCP timestamps и маскировкой SNI",
-        "args": "--dpi-desync=fake,multisplit --dpi-desync-split-seqovl=681 --dpi-desync-split-pos=1 --dpi-desync-fooling=ts --dpi-desync-repeats=8 --dpi-desync-split-seqovl-pattern={tls_google} --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_sferum}",
+        "name": "ALT Fakedsplit TS-600K (Flowseal 2.0)",
+        "desc": "Fakedsplit с фейками STUN2 + Google2 и смещением TCP timestamp",
+        "args": "--unfit-quic=dual_google --payload=tls_client_hello --lua-desync=fake:blob=stun2:tcp_ts=-600000:repeats=6 --lua-desync=fake:blob=tls_google2:tcp_ts=-600000:repeats=6 --lua-desync=fakedsplit:tcp_ts=-600000:repeats=6 --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=6 --lua-desync=fakedsplit:tcp_ts=-600000:repeats=6",
     },
     {
-        "name": "ALT9 Hostfakesplit Ozon (TS + MD5Sig)",
-        "desc": "Без фейк-пакетов TLS: hostfakesplit под ozon.ru с ts+md5sig",
-        "args": "--dpi-desync=hostfakesplit --dpi-desync-repeats=4 --dpi-desync-fooling=ts,md5sig --dpi-desync-hostfakesplit-mod=host=ozon.ru",
+        "name": "ALT2 Multisplit 652 Google (Flowseal 2.0)",
+        "desc": "Лёгкий multisplit pos=2,seqovl=652 под шаблон Google ClientHello",
+        "args": "--payload=tls_client_hello,http_req --lua-desync=multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google",
     },
     {
-        "name": "ALT7 Multisplit SNIExt+1 (Overlap 679)",
-        "desc": "Разрезание внутри расширения SNI (sniext+1) без фейков",
-        "args": "--dpi-desync=multisplit --dpi-desync-split-pos=2,sniext+1 --dpi-desync-split-seqovl=679 --dpi-desync-split-seqovl-pattern={tls_google}",
+        "name": "ALT3 Hostfakesplit Custom SNI (Flowseal 2.0)",
+        "desc": "Hostfakesplit с подменой на выбранный SNI и fake_default_tls",
+        "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_ts=-600000 --lua-desync=hostfakesplit:host={fake_sni}:tcp_ts=-600000 --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000 --lua-desync=hostfakesplit:host={fake_sni}:tcp_ts=-600000",
     },
     {
-        "name": "Simple Fake ALT2 (Sferum + STUN2)",
-        "desc": "Лёгкий фейк Sferum/STUN2 без фрагментации (низкий пинг)",
-        "args": "--dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fooling=ts --dpi-desync-fake-tls={stun2} --dpi-desync-fake-tls={tls_sferum} --dpi-desync-fake-http={tls_sferum}",
+        "name": "ALT4 Multisplit TS_UP 1000 (Flowseal 2.0)",
+        "desc": "Агрессивная десинхронизация tcp_seq=1000/tcp_ack=-66000/tcp_ts_up + QUIC udplen",
+        "args": "--unfit-quic=udplen --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 --lua-desync=fake:blob=tls_google:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 --lua-desync=multisplit",
     },
     {
-        "name": "General Multisplit 568 (4PDA)",
-        "desc": "Базовый чистый multisplit 568 с 4PDA ClientHello",
-        "args": "--dpi-desync=multisplit --dpi-desync-split-seqovl=568 --dpi-desync-split-pos=1 --dpi-desync-split-seqovl-pattern={tls_4pda}",
+        "name": "Simple Fake Google + Sferum (Flowseal 2.0)",
+        "desc": "Лёгкие фейк-пакеты Google/Sferum без нарезки (минимальная задержка в играх)",
+        "args": "--payload=tls_client_hello --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=6 --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=6",
     },
     {
-        "name": "ALT Fakedsplit 0x00",
-        "desc": "Классический fakedsplit 0x00 с timestamp fooling",
-        "args": "--dpi-desync=fake,fakedsplit --dpi-desync-repeats=6 --dpi-desync-fooling=ts --dpi-desync-fakedsplit-pattern=0x00 --dpi-desync-fake-tls={stun} --dpi-desync-fake-tls={tls_google} --dpi-desync-fake-http={tls_sferum}",
+        "name": "EXP Sferum + STUN2 SeqOvl 480 (Flowseal 2.0)",
+        "desc": "Экспериментальный быстрый overlap 480 + Sferum и двойной QUIC для мобильных сетей",
+        "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=4 --lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2",
     },
     {
-        "name": "[Unfit AI-1] Chaos Multidisorder (7-point SNI)",
-        "desc": "7-точечное перемешивание сегментов SNI ломает ИИ-классификатор без фейков",
-        "args": "--dpi-desync=multidisorder --dpi-desync-split-pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1",
+        "name": "[Unfit v2-1] Phantom QUIC Draft-29 + 7-Point Disorder",
+        "desc": "7-точечная нарезка SNI без фейков + наш QUIC Draft-29 Phantom Lua-протокол",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=multidisorder:pos=1,midsld",
     },
     {
-        "name": "[Unfit AI-2] Ghost FakeTLS + RndSNI + Padencap",
-        "desc": "Случайный SNI + padencap + md5sig/badseq сбивает эвристику ТСПУ",
-        "args": "--dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,sniext+1,midsld --dpi-desync-fooling=md5sig,badseq --dpi-desync-badseq-increment=10000 --dpi-desync-repeats=6 --dpi-desync-fake-tls=0x00000000 --dpi-desync-fake-tls={tls_sferum} --dpi-desync-fake-tls-mod=rnd,rndsni,dupsid,padencap --dpi-desync-fake-http={tls_sferum}",
+        "name": "[Unfit v2-2] Double QUIC (v2 + D29) + Ghost TLS MD5",
+        "desc": "Двойной QUIC (v2 + Draft-29) + Ghost TLS с tcp_md5, rndsni и padencap",
+        "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_md5:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,rndsni,dupsid,padencap:tcp_md5:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_md5:tcp_seq=-10000:repeats=4 --lua-desync=multidisorder:pos=1,midsld",
     },
     {
-        "name": "[Unfit AI-3] Whitelist 5ka + AutoTTL + Disorder",
-        "desc": "AutoTTL до ближайшего ТСПУ + белый шаблон 5ka.ru и fakeddisorder",
-        "args": "--dpi-desync=fake,fakeddisorder --dpi-desync-split-pos=1,midsld --dpi-desync-autottl=2:2-12 --dpi-desync-fooling=badseq,ts --dpi-desync-repeats=6 --dpi-desync-fakedsplit-pattern={tls_5ka} --dpi-desync-fake-tls={tls_5ka} --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_5ka}",
+        "name": "[Unfit v2-3] Whitelist 5ka + AutoTTL + Fakeddisorder",
+        "desc": "AutoTTL (ip_autottl=2,2-12) + белый шаблон 5ka.ru + QUIC Phantom Draft-29",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_5ka:tls_mod=rnd,dupsid,sni={fake_sni}:ip_autottl=2,2-12:tcp_ts=-600000:repeats=6 --lua-desync=fakeddisorder:pos=midsld:pattern=tls_5ka:ip_autottl=2,2-12:tcp_ts=-600000 --payload=http_req --lua-desync=fake:blob=tls_5ka:ip_autottl=2,2-12:repeats=4",
     },
     {
-        "name": "[Unfit AI-4] Deep Hostfakesplit (Midhost + Badseq/Badsum)",
-        "desc": "Подмена середины хоста (midhost) + overlap 654 под белый списочный домен",
-        "args": "--dpi-desync=fake,hostfakesplit --dpi-desync-hostfakesplit-midhost=host-2 --dpi-desync-hostfakesplit-mod=host={fake_sni},altorder=1 --dpi-desync-split-seqovl=654 --dpi-desync-split-seqovl-pattern={tls_5ka} --dpi-desync-fooling=badseq,badsum --dpi-desync-badseq-increment=0 --dpi-desync-repeats=4 --dpi-desync-fake-tls={tls_5ka} --dpi-desync-fake-http={tls_5ka}",
+        "name": "[Unfit v2-4] Deep Hostfakesplit + Midhost + QUIC Upgrade",
+        "desc": "Подмена хоста с разрезанием в midsld и QUIC Upgrade до v2",
+        "args": "--unfit-quic=upgrade --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_5ka:tcp_seq=-10000:repeats=4 --lua-desync=hostfakesplit:host={fake_sni}:midhost=midsld:disorder_after=endhost-1:tcp_seq=-10000",
     },
     {
-        "name": "[Unfit AI-5] Dual-Fake Dup + MD5Sig (Anti-Stateful)",
-        "desc": "Дублирование обманных пакетов (--dup) против stateful-анализаторов ТСПУ",
-        "args": "--dpi-desync=fake,fakeddisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=md5sig,badseq --dpi-desync-repeats=5 --dup=1 --dup-cutoff=n2 --dup-fooling=md5sig --dpi-desync-fake-tls={tls_sochi} --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_sochi}",
+        "name": "[Unfit v2-5] Anti-Stateful Sochi MD5 + Double QUIC",
+        "desc": "Защита от stateful-ТСПУ: tcp_md5 + Sochi Park fakedsplit + Double QUIC",
+        "args": "--unfit-quic=double --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sochi_park:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=6 --lua-desync=fakedsplit:pos=midsld:tcp_md5:tcp_seq=-10000",
     },
     {
-        "name": "[Unfit AI-6] Syndata + Multidisorder",
-        "desc": "Вброс TLS-данных на этапе TCP SYN + разрезание ClientHello",
-        "args": "--dpi-desync=syndata,multidisorder --dpi-desync-split-pos=1,sniext+1,midsld --dpi-desync-fake-syndata={tls_sferum}",
+        "name": "[Unfit v2-6] Syndata Sferum + Disorder + QUIC Upgrade",
+        "desc": "Вброс Sferum payload в TCP SYN пакет + multidisorder ClientHello + QUIC v2",
+        "args": "--unfit-quic=upgrade --payload=all --out-range=-s1 --lua-desync=syndata:blob=tls_sferum --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
     },
     {
-        "name": "[Unfit AI-7] Stealth Overlap 517 (Badseq + MD5Sig)",
-        "desc": "Стелс-перекрытие 517 байт с двойной десинхронизацией badseq+md5sig",
-        "args": "--dpi-desync=fake,multisplit --dpi-desync-split-pos=1,sniext+1 --dpi-desync-split-seqovl=517 --dpi-desync-split-seqovl-pattern={tls_google} --dpi-desync-fooling=badseq,md5sig --dpi-desync-repeats=6 --dpi-desync-fake-tls={tls_sferum} --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_sferum}",
+        "name": "[Unfit v2-7] Stealth AWSSNI + Overlap 517 + Phantom QUIC",
+        "desc": "Маскировка под AWS WAF + скрытое перекрытие 517 байт и tcp_md5",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_awswaf:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=1,sniext+1:seqovl=517:seqovl_pattern=tls_google:tcp_md5 --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_md5:repeats=4 --lua-desync=multisplit:pos=1",
     },
     {
-        "name": "[Unfit AI-8] Triple-Fake + SeqOvl 336 (Strict ISP)",
-        "desc": "Тройной фейк (0x00 + 0x0F + Sferum) с seqovl 336 для самых тяжёлых сетей",
-        "args": "--dpi-desync=fake,multidisorder --dpi-desync-split-pos=10,midsld --dpi-desync-split-seqovl=336 --dpi-desync-split-seqovl-pattern={tls_sferum} --dpi-desync-fooling=badseq --dpi-desync-repeats=6 --dpi-desync-fake-tls=0x00000000 --dpi-desync-fake-tls=0x0F0F0F0F --dpi-desync-fake-tls={tls_sferum} --dpi-desync-fake-tls-mod=rnd,dupsid,sni={fake_sni} --dpi-desync-fake-http={tls_sferum}",
+        "name": "[Unfit v2-8] Triple-Fake Zero256 + SeqOvl 336 (Strict ISP)",
+        "desc": "Тройной фейк (zero4 + zero256 + Sferum) с seqovl 336 и Double QUIC для жёстких сетей",
+        "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:repeats=6 --lua-desync=fake:blob=zero256:tcp_seq=-10000:repeats=4 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=10,midsld:seqovl=336:seqovl_pattern=tls_sferum --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
     },
 ]
 
@@ -510,8 +528,8 @@ def iter_processes() -> dict[int, str]:
 
 def _is_engine_proc_name(name: str) -> bool:
     if IS_WINDOWS:
-        return name == "winws.exe"
-    return name == "nfqws" or name.startswith("nfqws-linux-")
+        return name in ("winws2.exe", "winws.exe")
+    return name in ("nfqws2", "nfqws") or name.startswith(("nfqws2-linux-", "nfqws-linux-"))
 
 
 def is_winws_running() -> bool:
@@ -622,16 +640,17 @@ def kill_winws(timeout: float = 3.0, unload_driver: bool = True) -> bool:
             if unload_driver:
                 cleanup_windivert(delete_service=True)
             return True
-        try:
-            subprocess.run(
-                ["taskkill", "/f", "/im", "winws.exe"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=CREATE_NO_WINDOW,
-                timeout=5,
-            )
-        except Exception:
-            pass
+        for img in ("winws2.exe", "winws.exe"):
+            try:
+                subprocess.run(
+                    ["taskkill", "/f", "/im", img],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=CREATE_NO_WINDOW,
+                    timeout=5,
+                )
+            except Exception:
+                pass
     else:
         for pid in get_winws_pids():
             try:
@@ -707,6 +726,7 @@ def default_config() -> dict:
         "strategy": STRATEGIES[0]["args"],
         "index": 1,
         "udp_mode": "narrow",
+        "youtube_ws_mode": "ws-disorder",
         "fake_sni": "www.sferum.ru",
         "minimize_to_tray": True,
         "tg_dpi_bypass": True,
@@ -719,6 +739,7 @@ def default_config() -> dict:
 
 def load_config() -> dict:
     cfg = default_config()
+    migrated = False
     if CONFIG_FILE.exists():
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -730,6 +751,8 @@ def load_config() -> dict:
                     cfg["index"] = data["index"]
                 if data.get("udp_mode") in ("narrow", "wide", "disabled"):
                     cfg["udp_mode"] = data["udp_mode"]
+                if data.get("youtube_ws_mode") in YOUTUBE_WS_MODES:
+                    cfg["youtube_ws_mode"] = data["youtube_ws_mode"]
                 if data.get("fake_sni"):
                     cfg["fake_sni"] = str(data["fake_sni"])
                 if isinstance(data.get("minimize_to_tray"), bool):
@@ -749,6 +772,20 @@ def load_config() -> dict:
                 if isinstance(data.get("desktop_shortcut_created"), bool):
                     cfg["desktop_shortcut_created"] = data["desktop_shortcut_created"]
         except Exception:
+            pass
+    # Авто-миграция конфига v1 (--dpi-desync=) на синтаксис zapret2 (--lua-desync=)
+    cur_strat = cfg.get("strategy", "")
+    if "--dpi-desync" in cur_strat or ("--lua-desync" not in cur_strat and cur_strat not in STRATEGY_STRINGS):
+        idx = cfg.get("index", 1)
+        if not isinstance(idx, int) or idx < 1 or idx > len(STRATEGIES):
+            idx = 1
+        cfg["index"] = idx
+        cfg["strategy"] = STRATEGIES[idx - 1]["args"]
+        migrated = True
+    if migrated and CONFIG_FILE.exists():
+        try:
+            save_config(cfg)
+        except OSError:
             pass
     return cfg
 
@@ -810,6 +847,7 @@ def _grant_work_dir_user_access() -> None:
 def ensure_files_exist() -> None:
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     BIN_DIR.mkdir(parents=True, exist_ok=True)
+    LUA_DIR.mkdir(parents=True, exist_ok=True)
     LISTS_DIR.mkdir(parents=True, exist_ok=True)
     _migrate_legacy_programdata()
 
@@ -845,6 +883,16 @@ def ensure_files_exist() -> None:
                                 dst.write_bytes(zf.read(member))
                                 if IS_LINUX and fname.startswith("nfqws"):
                                     os.chmod(dst, 0o755)
+                            except OSError:
+                                pass
+                    elif rel.startswith("lua/"):
+                        fname = rel[4:]
+                        if not fname or "/" in fname:
+                            continue
+                        dst = LUA_DIR / fname
+                        if not dst.exists() or need_update:
+                            try:
+                                dst.write_bytes(zf.read(member))
                             except OSError:
                                 pass
                     elif rel.startswith("lists/"):
@@ -904,10 +952,63 @@ def _bin_asset(name: str, fallback: str = "") -> str:
     return fb.as_posix() if fb.exists() else p.as_posix()
 
 
+def _build_quic_desync_args(quic_mode: str, is_general: bool = True) -> list[str]:
+    if quic_mode == "upgrade":
+        return ["--lua-desync=fake:blob=quic_rutube:repeats=5", "--lua-desync=quic_upgrade"]
+    if quic_mode == "phantom":
+        return ["--lua-desync=fake:blob=quic_rutube:repeats=4", "--lua-desync=unfit_quic_phantom"]
+    if quic_mode == "double":
+        return ["--lua-desync=fake:blob=quic_google2:repeats=4", "--lua-desync=unfit_quic_double_upgrade"]
+    if quic_mode == "udplen" and is_general:
+        return [
+            "--lua-desync=fake:blob=quic_google2:repeats=6",
+            "--lua-desync=fake:blob=quic_google3:repeats=1",
+            "--lua-desync=udplen:increment=32:min=1200:max=1300",
+        ]
+    if quic_mode == "dual_google" and is_general:
+        return [
+            "--lua-desync=fake:blob=quic_google2:repeats=4",
+            "--lua-desync=fake:blob=quic_google3:repeats=1",
+            "--lua-desync=send:repeats=1:dir=out",
+        ]
+    return ["--lua-desync=fake:blob=quic_google:repeats=6"]
+
+
+def _build_youtube_ws_profile(ws_mode: str) -> list[str]:
+    if ws_mode == "disabled" or ws_mode not in YOUTUBE_WS_MODES:
+        return []
+    tail = {
+        "ws-disorder": ["--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"],
+        "ws-disorder2": ["--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"],
+        "ws-fake": [
+            "--lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5",
+            "--lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
+        ],
+    }[ws_mode]
+    return [
+        "--name=GooglevideoWS",
+        "--filter-tcp=443",
+        "--hostlist-domains=googlevideo.com",
+        "--payload=all",
+        "--in-range=-s1",
+        "--lua-desync=wssize_first_retry",
+        "--lua-desync=wssize_compensate",
+        "--in-range=x",
+        "--lua-desync=wssize:wsize=1:scale=1",
+        "--payload=tls_client_hello",
+        *tail,
+        "--new",
+    ]
+
+
 def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[str], None]] = None) -> list[str]:
     fake_sni = config.get("fake_sni", "www.sferum.ru")
     udp_mode = config.get("udp_mode", "narrow")
     tg_dpi_bypass = bool(config.get("tg_dpi_bypass", True))
+    ws_mode = str(config.get("youtube_ws_mode", "ws-disorder") or "ws-disorder")
+    if ws_mode not in YOUTUBE_WS_MODES:
+        ws_mode = "ws-disorder"
+    ws_active = ws_mode != "disabled"
 
     if fake_sni == "random":
         available = [s for s in POPULAR_SNIS if s != "random"]
@@ -917,200 +1018,159 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
     else:
         resolved_sni = fake_sni
 
-    tls_google = _bin_asset("tls_clienthello_www_google_com.bin")
-    tls_sferum = _bin_asset("tls_clienthello_www_sferum_ru.bin", "tls_clienthello_max_ru.bin")
-    tls_sochi = _bin_asset("tls_clienthello_sochi_park.bin", "tls_clienthello_www_google_com.bin")
-    tls_5ka = _bin_asset("tls_clienthello_5ka_ru.bin", "tls_clienthello_max_ru.bin")
-    tls_max = _bin_asset("tls_clienthello_max_ru.bin")
-    tls_4pda = _bin_asset("tls_clienthello_4pda_to.bin")
-    stun2 = _bin_asset("stun2.bin", "stun.bin")
-    stun = _bin_asset("stun.bin")
-    quic_google = _bin_asset("quic_initial_www_google_com.bin")
-    quic_5ka = _bin_asset("quic_initial_5ka_ru.bin", "quic_initial_www_google_com.bin")
-    discord_udp = _bin_asset("ACTIVE_DISCORD_UDP.bin", "quic_initial_www_google_com.bin")
-    game_udp = _bin_asset("ACTIVE_GAME_UDP.bin", "quic_initial_www_google_com.bin")
-
-    resolved_strategy = (
-        strategy_str
-        .replace("{fake_sni}", resolved_sni)
-        .replace("{tls_google}", tls_google)
-        .replace("{tls_sferum}", tls_sferum)
-        .replace("{tls_sochi}", tls_sochi)
-        .replace("{tls_5ka}", tls_5ka)
-        .replace("{tls_max}", tls_max)
-        .replace("{tls_4pda}", tls_4pda)
-        .replace("{stun2}", stun2)
-        .replace("{stun}", stun)
-        .replace("{quic_google}", quic_google)
-        .replace("{quic_5ka}", quic_5ka)
-        .replace("{discord_udp}", discord_udp)
-        .replace("{game_udp}", game_udp)
-    )
+    resolved_strategy = strategy_str.replace("{fake_sni}", resolved_sni)
     udp_ports, udp_voice_filter = resolve_udp_ports(udp_mode)
-    strat_parts = resolved_strategy.split()
 
-    if "--dpi-desync-split-seqovl=681" in resolved_strategy and not any(
-        x.startswith("--dpi-desync-split-seqovl-pattern") for x in strat_parts
-    ):
-        strat_parts.append(f"--dpi-desync-split-seqovl-pattern={tls_google}")
-    elif "--dpi-desync-split-seqovl=664" in resolved_strategy and not any(
-        x.startswith("--dpi-desync-split-seqovl-pattern") for x in strat_parts
-    ):
-        strat_parts.append(f"--dpi-desync-split-seqovl-pattern={tls_sferum}")
+    quic_mode = "default"
+    strat_parts: list[str] = []
+    for tok in resolved_strategy.split():
+        if tok.startswith("--unfit-quic="):
+            quic_mode = tok.split("=", 1)[1].strip() or "default"
+        else:
+            strat_parts.append(tok)
 
-    desync_modes = next((x.split("=", 1)[1].split(",") for x in strat_parts if x.startswith("--dpi-desync=")), [])
-    uses_fake = any(m in ("fake", "fakedsplit", "fakeddisorder", "fakeknown") for m in desync_modes)
-    has_fake_tls = any(x.startswith("--dpi-desync-fake-tls=") for x in strat_parts)
-    has_fake_http = any(x.startswith("--dpi-desync-fake-http=") for x in strat_parts)
-
-    google_fake_args = [f"--dpi-desync-fake-tls={tls_google}"] if (uses_fake and not has_fake_tls) else []
-    gen_fake_args: list[str] = []
-    if uses_fake and not has_fake_tls:
-        gen_fake_args.extend((f"--dpi-desync-fake-tls={stun2}", f"--dpi-desync-fake-tls={tls_sferum}"))
-    if uses_fake and not has_fake_http:
-        gen_fake_args.append(f"--dpi-desync-fake-http={tls_sferum}")
+    if not any(x.startswith("--payload=") for x in strat_parts):
+        strat_parts = ["--payload=tls_client_hello,http_req", *strat_parts]
 
     engine_bin = str(get_engine_binary())
     if IS_WINDOWS:
         prefix = [
             engine_bin,
-            "--wf-tcp=80,443,2053,2083,2087,2096,5222,8443",
-            f"--wf-udp={udp_ports}",
+            "--wf-tcp-out=80,443,2053,2083,2087,2096,5222,8443",
+            f"--wf-udp-out={udp_ports}",
         ]
+        if ws_active:
+            prefix.append("--wf-tcp-empty=1")
     else:
-        # Fwmark чтобы nfqws не зацикливал собственные пакеты в очереди
+        # Fwmark чтобы nfqws2 не зацикливал собственные пакеты в очереди
         prefix = [
             engine_bin,
             f"--qnum={LINUX_NFQ_NUM}",
-            f"--dpi-desync-fwmark={LINUX_FWMARK}",
+            f"--fwmark={LINUX_FWMARK}",
             "--uid=0:0",
         ]
 
+    lua_inits = [
+        f"--lua-init=@{(LUA_DIR / 'blobs.lua').as_posix()}",
+        f"--lua-init=@{(LUA_DIR / 'zapret-lib.lua').as_posix()}",
+        f"--lua-init=@{(LUA_DIR / 'zapret-antidpi.lua').as_posix()}",
+        f"--lua-init=@{(LUA_DIR / 'quic-upgrade.lua').as_posix()}",
+        f"--lua-init=@{(LUA_DIR / 'unfit-protocols.lua').as_posix()}",
+    ]
+    if ws_active:
+        lua_inits.extend([
+            f"--lua-init=@{(LUA_DIR / 'wssize-compensate.lua').as_posix()}",
+            f"--lua-init=@{(LUA_DIR / 'wssize-retry.lua').as_posix()}",
+        ])
+    lua_inits.append("--lua-init=zero256=string.rep(string.char(0),256)")
+
     args = [
         *prefix,
-        # UDP Discord Voice & STUN
+        *(["--ipcache-hostname=1"] if ws_active else []),
+        "--blob=zero4:0x00000000",
+        *lua_inits,
+        "--template=i",
+        f"--ipset-exclude={(LISTS_DIR / 'ipset-exclude.txt').as_posix()}",
+        f"--ipset-exclude={(LISTS_DIR / 'ipset-exclude-user.txt').as_posix()}",
+        "--new",
+        "--template=h",
+        f"--hostlist-exclude={(LISTS_DIR / 'list-exclude.txt').as_posix()}",
+        f"--hostlist-exclude={(LISTS_DIR / 'list-exclude-user.txt').as_posix()}",
+        "--import=i",
+        "--new",
+        *_build_youtube_ws_profile(ws_mode),
+        "--name=DomainQuic",
+        "--filter-udp=443",
+        f"--hostlist={(LISTS_DIR / 'list-general.txt').as_posix()}",
+        f"--hostlist={(LISTS_DIR / 'list-general-user.txt').as_posix()}",
+        "--import=h",
+        "--payload=quic_initial",
+        *_build_quic_desync_args(quic_mode, is_general=True),
+        "--new",
+        "--name=DiscordVoice",
         f"--filter-udp={udp_voice_filter}",
         "--filter-l7=discord,stun",
-        "--dpi-desync=fake",
-        "--dpi-desync-repeats=6",
-        f"--dpi-desync-fake-discord={discord_udp}",
-        f"--dpi-desync-fake-stun={discord_udp}",
+        "--payload=discord_ip_discovery,stun",
+        "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6",
         "--new",
     ]
     if udp_mode == "wide":
         args.extend([
-            # UDP Discord Stream/WebRTC Extended
+            "--name=DiscordWebRTC",
             f"--filter-udp={udp_voice_filter}",
-            f'--ipset-exclude={(LISTS_DIR / "ipset-exclude.txt").as_posix()}',
-            f'--ipset-exclude={(LISTS_DIR / "ipset-exclude-user.txt").as_posix()}',
-            "--dpi-desync=fake",
-            "--dpi-desync-any-protocol=1",
-            "--dpi-desync-cutoff=n3",
-            "--dpi-desync-repeats=6",
-            f"--dpi-desync-fake-unknown-udp={discord_udp}",
+            "--import=i",
+            "--out-range=-n3",
+            "--payload=all",
+            "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6:payload=all",
             "--new",
         ])
+
     args.extend([
-        # UDP 443 General
-        "--filter-udp=443",
-        f'--hostlist={(LISTS_DIR / "list-general.txt").as_posix()}',
-        f'--hostlist={(LISTS_DIR / "list-general-user.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude-user.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude-user.txt").as_posix()}',
-        "--dpi-desync=fake",
-        "--dpi-desync-repeats=11",
-        f"--dpi-desync-fake-quic={quic_google}",
-        "--new",
-        # TCP Discord Media
+        "--name=DiscordMedia",
         "--filter-tcp=2053,2083,2087,2096,8443",
         "--hostlist-domains=discord.media,discord.gg,discord.com,discordapp.com,discordapp.net",
-        "--ip-id=zero",
-        *google_fake_args,
         *strat_parts,
         "--new",
-        # TCP Discord CDN & Media (443)
+        "--name=DiscordCDN",
         "--filter-tcp=443",
         "--hostlist-domains=cdn.discordapp.com,media.discordapp.net,images-ext-1.discordapp.net,images-ext-2.discordapp.net,attachments.discordapp.net,discordcdn.com,discord.media,discord-attachments-uploads-prd.storage.googleapis.com",
-        "--ip-id=zero",
-        *gen_fake_args,
         *strat_parts,
         "--new",
-        # TCP Google & Gemini
+        "--name=YoutubeGoogle",
         "--filter-tcp=443",
-        f'--hostlist={(LISTS_DIR / "list-google.txt").as_posix()}',
-        f'--hostlist={(LISTS_DIR / "list-gemini.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude-user.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude-user.txt").as_posix()}',
-        "--ip-id=zero",
-        *google_fake_args,
+        f"--hostlist={(LISTS_DIR / 'list-google.txt').as_posix()}",
+        f"--hostlist={(LISTS_DIR / 'list-gemini.txt').as_posix()}",
+        "--import=h",
         *strat_parts,
         "--new",
     ])
 
     if tg_dpi_bypass:
-        tg_unknown_fake = [f"--dpi-desync-fake-unknown={tls_sferum}"] if uses_fake else []
         args.extend([
-            # Telegram QUIC UDP 443
+            "--name=TelegramQuic",
             "--filter-udp=443",
-            f'--hostlist={(LISTS_DIR / "list-telegram.txt").as_posix()}',
-            "--dpi-desync=fake",
-            "--dpi-desync-repeats=11",
-            f"--dpi-desync-fake-quic={quic_5ka}",
+            f"--hostlist={(LISTS_DIR / 'list-telegram.txt').as_posix()}",
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=quic_5ka:repeats=11",
             "--new",
-            # Telegram Web/WS TCP
+            "--name=TelegramWeb",
             "--filter-tcp=80,443",
-            f'--hostlist={(LISTS_DIR / "list-telegram.txt").as_posix()}',
-            *gen_fake_args,
+            f"--hostlist={(LISTS_DIR / 'list-telegram.txt').as_posix()}",
             *strat_parts,
             "--new",
-            # Telegram Direct DC MTProto TCP
+            "--name=TelegramDC",
             "--filter-tcp=80,443,5222",
-            f'--ipset={(LISTS_DIR / "ipset-telegram.txt").as_posix()}',
-            "--dpi-desync-any-protocol=1",
-            "--dpi-desync-cutoff=n4",
-            *gen_fake_args,
-            *tg_unknown_fake,
-            *strat_parts,
+            f"--ipset={(LISTS_DIR / 'ipset-telegram.txt').as_posix()}",
+            "--out-range=-n4",
+            "--payload=tls_client_hello",
+            "--lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6",
+            "--lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
+            "--payload=unknown",
+            "--lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6:payload=all",
+            "--lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda:payload=all",
             "--new",
         ])
 
     args.extend([
-        # TCP General (HTTP/HTTPS)
+        "--name=DomainTLS",
         "--filter-tcp=80,443",
-        f'--hostlist={(LISTS_DIR / "list-general.txt").as_posix()}',
-        f'--hostlist={(LISTS_DIR / "list-general-user.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude-user.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude-user.txt").as_posix()}',
-        *gen_fake_args,
+        f"--hostlist={(LISTS_DIR / 'list-general.txt').as_posix()}",
+        f"--hostlist={(LISTS_DIR / 'list-general-user.txt').as_posix()}",
+        "--import=h",
         *strat_parts,
         "--new",
-        # UDP Fallback (ipset-all)
+        "--name=IPQuic",
         "--filter-udp=443",
-        f'--ipset={(LISTS_DIR / "ipset-all.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude-user.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude-user.txt").as_posix()}',
-        "--dpi-desync=fake",
-        "--dpi-desync-repeats=11",
-        f"--dpi-desync-fake-quic={quic_google}",
+        f"--ipset={(LISTS_DIR / 'ipset-all.txt').as_posix()}",
+        "--import=h",
+        "--payload=quic_initial",
+        "--lua-desync=fake:blob=quic_google:repeats=6",
         "--new",
-        # TCP Fallback (ipset-all)
+        "--name=IPTLS",
         "--filter-tcp=80,443,8443",
-        f'--ipset={(LISTS_DIR / "ipset-all.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude.txt").as_posix()}',
-        f'--hostlist-exclude={(LISTS_DIR / "list-exclude-user.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude.txt").as_posix()}',
-        f'--ipset-exclude={(LISTS_DIR / "ipset-exclude-user.txt").as_posix()}',
-        *gen_fake_args,
+        f"--ipset={(LISTS_DIR / 'ipset-all.txt').as_posix()}",
+        "--import=h",
         *strat_parts,
-        "--new",
     ])
     return args
 
@@ -1133,6 +1193,7 @@ def start_bypass_background(log_cb: Optional[Callable[[str], None]] = None) -> t
             return False, f"Ошибка настройки фаервола (нужен root и nft/iptables): {fw_info}"
 
     cmd = get_winws_args(strat, cfg, log_cb=log_cb)
+    proc_env = {**os.environ, "EXEDIR": str(WORK_DIR)}
 
     def _spawn(capture_err: bool = False) -> tuple[Optional[subprocess.Popen], str]:
         kwargs = dict(
@@ -1140,6 +1201,7 @@ def start_bypass_background(log_cb: Optional[Callable[[str], None]] = None) -> t
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE if capture_err else subprocess.DEVNULL,
             cwd=str(BIN_DIR),
+            env=proc_env,
             close_fds=True,
         )
         if not IS_WINDOWS:
@@ -1226,6 +1288,8 @@ def check_url(url: str, timeout: int = 4) -> tuple[bool, str]:
                 "-k",
                 "-4",
                 "-s",
+                "--noproxy",
+                "*",
                 "-o",
                 os.devnull,
                 "-w",
@@ -1248,10 +1312,32 @@ def check_url(url: str, timeout: int = 4) -> tuple[bool, str]:
         return False, str(e)
 
 
+def _check_telegram_target(timeout: int = 4) -> tuple[bool, str]:
+    cfg = load_config()
+    port = int(cfg.get("tg_proxy_port", 1443) or 1443)
+    if cfg.get("tg_proxy_enabled", True) and is_tg_proxy_port_open(port):
+        try:
+            import tg_proxy
+            ok, ms, msg = tg_proxy.probe_proxy(
+                port=port,
+                secret_hex=str(cfg.get("tg_proxy_secret", "") or ""),
+                dc=2,
+                timeout=max(float(timeout), 5.0),
+            )
+            if ok:
+                return True, f"WS {ms}мс"
+        except Exception:
+            pass
+    return check_url("https://t.me", timeout)
+
+
 def check_sites_parallel(timeout: int = 4) -> dict[str, tuple[bool, str]]:
     results: dict[str, tuple[bool, str]] = {}
     with ThreadPoolExecutor(max_workers=len(TEST_TARGETS)) as pool:
-        future_map = {pool.submit(check_url, url, timeout): key for key, _, url in TEST_TARGETS}
+        future_map = {}
+        for key, _, url in TEST_TARGETS:
+            fut = pool.submit(_check_telegram_target, timeout) if key == "tg" else pool.submit(check_url, url, timeout)
+            future_map[fut] = key
         for fut in as_completed(future_map):
             key = future_map[fut]
             try:
@@ -2657,7 +2743,9 @@ def _validate_downloaded_zip(dst: Path, expected_size: int = 0) -> tuple[bool, s
                     (r[len(prefix):] if prefix and r.startswith(prefix) else r).lower()
                     for r in file_rels
                 }
-                if "unfit-zapret.exe" not in low_stripped or "bin/winws.exe" not in low_stripped:
+                if "unfit-zapret.exe" not in low_stripped or (
+                    "bin/winws2.exe" not in low_stripped and "bin/winws.exe" not in low_stripped
+                ):
                     err_reason = "В архиве отсутствуют обязательные файлы Unfit Zapret"
     except (zipfile.BadZipFile, OSError) as e:
         err_reason = f"Архив обновления повреждён: {e}"
@@ -2691,9 +2779,10 @@ def _extract_standalone_update(zip_path: Path, stage_dir: Path) -> tuple[bool, s
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(info, "r") as src, open(out_path, "wb") as dst:
                     shutil.copyfileobj(src, dst, length=65536)
-        if not (stage_dir / "Unfit-Zapret.exe").is_file() or not (stage_dir / "bin" / "winws.exe").is_file():
+        has_engine = (stage_dir / "bin" / "winws2.exe").is_file() or (stage_dir / "bin" / "winws.exe").is_file()
+        if not (stage_dir / "Unfit-Zapret.exe").is_file() or not has_engine:
             shutil.rmtree(stage_dir, ignore_errors=True)
-            return False, "После распаковки отсутствуют Unfit-Zapret.exe или bin/winws.exe"
+            return False, "После распаковки отсутствуют Unfit-Zapret.exe или движок winws"
         return True, ""
     except Exception as e:
         shutil.rmtree(stage_dir, ignore_errors=True)
@@ -2901,6 +2990,7 @@ def _build_update_bat(new_exe: Path, target_exe: Path, child_pid: int, parent_pi
 
     lines.extend([
         ":after_wait",
+        r"%SystemRoot%\System32\taskkill.exe /f /im winws2.exe >nul 2>&1",
         r"%SystemRoot%\System32\taskkill.exe /f /im winws.exe >nul 2>&1",
         r"%SystemRoot%\System32\sc.exe stop WinDivert >nul 2>&1",
         r"%SystemRoot%\System32\sc.exe stop WinDivert14 >nul 2>&1",
@@ -2966,6 +3056,7 @@ def _build_standalone_update_bat(
         lines.extend(_bat_pid_wait_lines("parent", parent_pid, "after_wait", ping_cmd))
     lines.extend([
         ":after_wait",
+        r"%SystemRoot%\System32\taskkill.exe /f /im winws2.exe >nul 2>&1",
         r"%SystemRoot%\System32\taskkill.exe /f /im winws.exe >nul 2>&1",
         r"%SystemRoot%\System32\sc.exe stop WinDivert >nul 2>&1",
         r"%SystemRoot%\System32\sc.exe stop WinDivert14 >nul 2>&1",

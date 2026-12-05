@@ -599,7 +599,14 @@ class AutoTuneWorker(QObject):
                     aborted_by_error = True
                     return
 
-            test_cfg = {"fake_sni": "www.sferum.ru", "udp_mode": "narrow", "tg_dpi_bypass": True}
+            ws_mode = str(core.load_config().get("youtube_ws_mode", "ws-disorder") or "ws-disorder")
+            test_cfg = {
+                "fake_sni": "www.sferum.ru",
+                "udp_mode": "narrow",
+                "youtube_ws_mode": ws_mode,
+                "tg_dpi_bypass": True,
+            }
+            proc_env = {**os.environ, "EXEDIR": str(core.WORK_DIR)}
             total = len(core.STRATEGIES)
 
             for idx, item in enumerate(core.STRATEGIES, 1):
@@ -624,11 +631,12 @@ class AutoTuneWorker(QObject):
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.PIPE,
                         cwd=str(core.BIN_DIR),
+                        env=proc_env,
                         **popen_kw,
                     )
                 except Exception as e:
                     self.log_msg.emit(f"  [Ошибка запуска] {e}")
-                    results.append({"index": idx, "strategy": strat, "yt": False, "ds": False, "tg": False, "note": "Ошибка запуска"})
+                    results.append({"index": idx, "strategy": strat, "yt": False, "ds": False, "cdn": False, "note": "Ошибка запуска"})
                     self.step_result.emit(idx, False, False, False, "Ошибка запуска")
                     continue
 
@@ -659,7 +667,7 @@ class AutoTuneWorker(QObject):
                         pass
                     note = "Упал"
                     self.log_msg.emit(f"  [{engine_name} упал] {err_txt[:100] if err_txt else 'без текста ошибки'}")
-                    results.append({"index": idx, "strategy": strat, "yt": False, "ds": False, "tg": False, "note": note})
+                    results.append({"index": idx, "strategy": strat, "yt": False, "ds": False, "cdn": False, "note": note})
                     self.step_result.emit(idx, False, False, False, note)
                     core.cleanup_windivert()
                     if core.IS_LINUX:
@@ -670,10 +678,10 @@ class AutoTuneWorker(QObject):
                 with ThreadPoolExecutor(max_workers=3) as pool:
                     f_yt = pool.submit(core.check_url, "https://www.youtube.com", 4)
                     f_ds = pool.submit(core.check_url, "https://discord.com/api/v10/gateway", 4)
-                    f_tg = pool.submit(core.check_url, "https://t.me", 4)
+                    f_cdn = pool.submit(core.check_url, "https://cdn.discordapp.com", 4)
                     yt_ok, yt_code = f_yt.result()
                     ds_ok, ds_code = f_ds.result()
-                    tg_ok, tg_code = f_tg.result()
+                    cdn_ok, cdn_code = f_cdn.result()
 
                 try:
                     proc.kill()
@@ -684,7 +692,7 @@ class AutoTuneWorker(QObject):
                 if core.IS_LINUX and idx < total and not self._stop_requested:
                     core.setup_linux_firewall("443,19294-19344,50000-65535")
 
-                ok_cnt = int(yt_ok) + int(ds_ok) + int(tg_ok)
+                ok_cnt = int(yt_ok) + int(ds_ok) + int(cdn_ok)
                 if ok_cnt == 3:
                     note = "Идеально"
                 elif yt_ok and ds_ok:
@@ -697,10 +705,10 @@ class AutoTuneWorker(QObject):
                     note = "Не пробило"
 
                 self.log_msg.emit(
-                    f"  -> YouTube: {'OK' if yt_ok else 'FAIL'} ({yt_code}) | Discord: {'OK' if ds_ok else 'FAIL'} ({ds_code}) | Telegram: {'OK' if tg_ok else 'FAIL'} ({tg_code})"
+                    f"  -> YouTube: {'OK' if yt_ok else 'FAIL'} ({yt_code}) | Discord: {'OK' if ds_ok else 'FAIL'} ({ds_code}) | DS CDN: {'OK' if cdn_ok else 'FAIL'} ({cdn_code})"
                 )
-                results.append({"index": idx, "strategy": strat, "yt": yt_ok, "ds": ds_ok, "tg": tg_ok, "note": note})
-                self.step_result.emit(idx, yt_ok, ds_ok, tg_ok, note)
+                results.append({"index": idx, "strategy": strat, "yt": yt_ok, "ds": ds_ok, "cdn": cdn_ok, "note": note})
+                self.step_result.emit(idx, yt_ok, ds_ok, cdn_ok, note)
         except Exception as e:
             aborted_by_error = True
             self.log_msg.emit(f"[ОШИБКА] Сбой авто-тюнинга: {e}")
@@ -1328,8 +1336,9 @@ class MainWindow(QMainWindow):
         cfg_lay.addWidget(QLabel("Магический профиль", objectName="SectionTitle"))
         self.dash_cfg_strat = QLabel("Стратегия: -")
         self.dash_cfg_udp = QLabel("Режим UDP: -")
+        self.dash_cfg_ws = QLabel("YouTube WS: -")
         self.dash_cfg_sni = QLabel("Fake SNI: -")
-        for lbl in (self.dash_cfg_strat, self.dash_cfg_udp, self.dash_cfg_sni):
+        for lbl in (self.dash_cfg_strat, self.dash_cfg_udp, self.dash_cfg_ws, self.dash_cfg_sni):
             lbl.setStyleSheet("color: #E2D9F0; font-size: 12px;")
             lbl.setWordWrap(True)
             cfg_lay.addWidget(lbl)
@@ -1531,7 +1540,7 @@ class MainWindow(QMainWindow):
 
         self.tune_table = QTableWidget(len(core.STRATEGIES), 6)
         self.tune_table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.tune_table.setHorizontalHeaderLabels(["#", "Стратегия", "YouTube", "Discord", "Telegram", "Результат"])
+        self.tune_table.setHorizontalHeaderLabels(["#", "Стратегия", "YouTube", "Discord", "DS CDN", "Результат"])
         self.tune_table.setAlternatingRowColors(True)
         self.tune_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tune_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -1613,6 +1622,17 @@ class MainWindow(QMainWindow):
             self.udp_group.addButton(rb)
             u_lay.addWidget(rb)
         scroll_lay.addWidget(u_card)
+
+        ws_card = QFrame(objectName="Card")
+        ws_lay = QVBoxLayout(ws_card)
+        ws_lay.setContentsMargins(18, 16, 18, 16)
+        ws_lay.setSpacing(10)
+        ws_lay.addWidget(QLabel("YouTube WS (Flowseal 2.0 Window Scaling)", objectName="SectionTitle"))
+        self.combo_yt_ws = QComboBox()
+        for ws_key, ws_label in core.YOUTUBE_WS_MODES.items():
+            self.combo_yt_ws.addItem(ws_label, ws_key)
+        ws_lay.addWidget(self.combo_yt_ws)
+        scroll_lay.addWidget(ws_card)
 
         sni_card = QFrame(objectName="Card")
         sni_lay = QVBoxLayout(sni_card)
@@ -2237,7 +2257,10 @@ class MainWindow(QMainWindow):
             strat_label = f"#{idx} ({core.STRATEGIES[idx - 1]['name']})"
 
         self.dash_cfg_strat.setText(f"Стратегия: {strat_label}")
-        self.dash_cfg_udp.setText(f"Режим UDP: {cfg.get('udp_mode', 'narrow').upper()}")
+        ws_mode = cfg.get("youtube_ws_mode", "ws-disorder")
+        ws_label = core.YOUTUBE_WS_MODES.get(ws_mode, ws_mode)
+        self.dash_cfg_udp.setText(f"Движок: zapret2 ({core.get_engine_name()})  •  UDP: {cfg.get('udp_mode', 'narrow').upper()}")
+        self.dash_cfg_ws.setText(f"YouTube WS: {ws_label}")
         self.dash_cfg_sni.setText(f"Fake SNI: {cfg.get('fake_sni', 'www.sferum.ru')}")
         self.sb_strat_lbl.setText(f"Стратегия: #{idx if idx else '?'}")
         self._refresh_tg_ui()
@@ -2532,7 +2555,8 @@ class MainWindow(QMainWindow):
             _, s_lbl = self.site_badges[key]
             if ok:
                 ok_count += 1
-                s_lbl.setText(f"OK (HTTP {code})")
+                badge_txt = f"OK ({code})" if str(code).startswith("WS ") else f"OK (HTTP {code})"
+                s_lbl.setText(badge_txt)
                 s_lbl.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
             else:
                 s_lbl.setText(f"FAIL ({code})")
@@ -2576,7 +2600,7 @@ class MainWindow(QMainWindow):
         self.tune_progress.setValue(idx - 1)
         self.tune_table.selectRow(idx - 1)
 
-    def _on_tune_step_result(self, idx: int, yt_ok: bool, ds_ok: bool, tg_ok: bool, note: str):
+    def _on_tune_step_result(self, idx: int, yt_ok: bool, ds_ok: bool, cdn_ok: bool, note: str):
         row = idx - 1
         self.tune_progress.setValue(idx)
 
@@ -2588,13 +2612,13 @@ class MainWindow(QMainWindow):
         ds_item.setText("OK" if ds_ok else "FAIL")
         ds_item.setForeground(QColor("#34D399" if ds_ok else "#FB7185"))
 
-        tg_item = self.tune_table.item(row, 4)
-        tg_item.setText("OK" if tg_ok else "FAIL")
-        tg_item.setForeground(QColor("#34D399" if tg_ok else "#FB7185"))
+        cdn_item = self.tune_table.item(row, 4)
+        cdn_item.setText("OK" if cdn_ok else "FAIL")
+        cdn_item.setForeground(QColor("#34D399" if cdn_ok else "#FB7185"))
 
         st_item = self.tune_table.item(row, 5)
         st_item.setText(note)
-        ok_cnt = int(yt_ok) + int(ds_ok) + int(tg_ok)
+        ok_cnt = int(yt_ok) + int(ds_ok) + int(cdn_ok)
         if ok_cnt == 3 or (yt_ok and ds_ok):
             st_item.setForeground(QColor("#FBBF24"))
         elif ok_cnt >= 1:
@@ -2609,7 +2633,7 @@ class MainWindow(QMainWindow):
 
         best_idx = None
         for r in results:
-            if r["yt"] and r["ds"] and r.get("tg"):
+            if r["yt"] and r["ds"] and r.get("cdn"):
                 best_idx = r["index"]
                 break
         if best_idx is None:
@@ -2619,12 +2643,12 @@ class MainWindow(QMainWindow):
                     break
         if best_idx is None:
             for r in results:
-                if (int(r["yt"]) + int(r["ds"]) + int(bool(r.get("tg")))) >= 2:
+                if (int(r["yt"]) + int(r["ds"]) + int(bool(r.get("cdn")))) >= 2:
                     best_idx = r["index"]
                     break
         if best_idx is None:
             for r in results:
-                if r["yt"] or r.get("tg"):
+                if r["yt"] or r.get("cdn"):
                     best_idx = r["index"]
                     break
         if best_idx is None and results:
@@ -2684,6 +2708,10 @@ class MainWindow(QMainWindow):
         else:
             self.rb_udp_narrow.setChecked(True)
 
+        ws_idx = self.combo_yt_ws.findData(cfg.get("youtube_ws_mode", "ws-disorder"))
+        if ws_idx >= 0:
+            self.combo_yt_ws.setCurrentIndex(ws_idx)
+
         sni = cfg.get("fake_sni", "www.sferum.ru")
         found_sni = self.combo_sni.findData(sni)
         if found_sni >= 0:
@@ -2721,6 +2749,7 @@ class MainWindow(QMainWindow):
         cfg["index"] = idx
         cfg["strategy"] = core.STRATEGIES[idx - 1]["args"]
         cfg["udp_mode"] = udp_mode
+        cfg["youtube_ws_mode"] = self.combo_yt_ws.currentData() or "ws-disorder"
         cfg["fake_sni"] = sni_val
         cfg["minimize_to_tray"] = self.chk_minimize_tray.isChecked()
         cfg["tg_dpi_bypass"] = self.chk_tg_dpi.isChecked()

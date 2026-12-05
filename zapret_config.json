@@ -1,11 +1,13 @@
 {
-    "strategy": "--dpi-desync=fake,hostfakesplit --dpi-desync-fooling=ts --dpi-desync-hostfakesplit-mod=host=mail.ru,altorder=1 --dpi-desync-repeats=5 --dpi-desync-fake-tls={tls_sochi} --dpi-desync-fake-tls={stun2} --dpi-desync-fake-http={tls_sochi}",
+    "strategy": "--unfit-quic=udplen --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3 --lua-desync=fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
     "index": 1,
     "udp_mode": "narrow",
+    "youtube_ws_mode": "ws-disorder",
     "fake_sni": "www.sferum.ru",
     "minimize_to_tray": true,
     "tg_dpi_bypass": true,
     "tg_proxy_enabled": true,
     "tg_proxy_port": 1443,
-    "tg_proxy_secret": ""
+    "tg_proxy_secret": "1f5c248fb5a59653d94c338c5fab145c",
+    "desktop_shortcut_created": false
 }

@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "2.3.4"
+  #define MyAppVersion "2.4.0"
 #endif
 #ifndef MyDistDir
   #define MyDistDir "..\_nuitka_out\zapret_manager.dist"
@@ -49,11 +49,13 @@ Name: "{app}"; Permissions: users-modify
 
 [Files]
 Source: "{#MyDistDir}\*"; DestDir: "{app}"; Excludes: "embedded_assets.zip,*.pyc,*__pycache__*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "bin\winws2.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "bin\winws.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "bin\WinDivert.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "bin\WinDivert64.sys"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "bin\cygwin1.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "bin\*.bin"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "lua\*.lua"; DestDir: "{app}\lua"; Flags: ignoreversion
 Source: "lists\*.txt"; DestDir: "{app}\lists"; Excludes: "*-user.txt"; Flags: ignoreversion
 Source: "lists\*-user.txt"; DestDir: "{app}\lists"; Flags: onlyifdoesntexist
 Source: "app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -92,6 +94,7 @@ procedure StopZapretAndDriver();
 var
   ResultCode: Integer;
 begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im winws2.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im winws.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop WinDivert', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop WinDivert14', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
