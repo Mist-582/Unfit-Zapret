@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.4.1"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -246,6 +246,46 @@ YOUTUBE_WS_MODES = {
 
 STRATEGIES: list[dict[str, str]] = [
     {
+        "name": "[Unfit v2-1] Phantom QUIC Draft-29 + 7-Point Disorder",
+        "desc": "7-точечная нарезка SNI без фейков + наш QUIC Draft-29 Phantom Lua-протокол",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=multidisorder:pos=1,midsld",
+    },
+    {
+        "name": "[Unfit v2-2] Double QUIC (v2 + D29) + Ghost TLS MD5",
+        "desc": "Двойной QUIC (v2 + Draft-29) + Ghost TLS с tcp_md5, rndsni и padencap",
+        "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_md5:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,rndsni,dupsid,padencap:tcp_md5:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_md5:tcp_seq=-10000:repeats=4 --lua-desync=multidisorder:pos=1,midsld",
+    },
+    {
+        "name": "[Unfit v2-3] Whitelist 5ka + AutoTTL + Fakeddisorder",
+        "desc": "AutoTTL (ip_autottl=2,2-12) + белый шаблон 5ka.ru + QUIC Phantom Draft-29",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_5ka:tls_mod=rnd,dupsid,sni={fake_sni}:ip_autottl=2,2-12:tcp_ts=-600000:repeats=6 --lua-desync=fakeddisorder:pos=midsld:pattern=tls_5ka:ip_autottl=2,2-12:tcp_ts=-600000 --payload=http_req --lua-desync=fake:blob=tls_5ka:ip_autottl=2,2-12:repeats=4",
+    },
+    {
+        "name": "[Unfit v2-4] Deep Hostfakesplit + Midhost + QUIC Upgrade",
+        "desc": "Подмена хоста с разрезанием в midsld и QUIC Upgrade до v2",
+        "args": "--unfit-quic=upgrade --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_5ka:tcp_seq=-10000:repeats=4 --lua-desync=hostfakesplit:host={fake_sni}:midhost=midsld:disorder_after=endhost-1:tcp_seq=-10000",
+    },
+    {
+        "name": "[Unfit v2-5] Anti-Stateful Sochi MD5 + Double QUIC",
+        "desc": "Защита от stateful-ТСПУ: tcp_md5 + Sochi Park fakedsplit + Double QUIC",
+        "args": "--unfit-quic=double --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sochi_park:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=6 --lua-desync=fakedsplit:pos=midsld:tcp_md5:tcp_seq=-10000",
+    },
+    {
+        "name": "[Unfit v2-6] Syndata Sferum + Disorder + QUIC Upgrade",
+        "desc": "Вброс Sferum payload в TCP SYN пакет + multidisorder ClientHello + QUIC v2",
+        "args": "--unfit-quic=upgrade --payload=all --out-range=-s1 --lua-desync=syndata:blob=tls_sferum --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
+    },
+    {
+        "name": "[Unfit v2-7] Stealth AWSSNI + Overlap 517 + Phantom QUIC",
+        "desc": "Маскировка под AWS WAF + скрытое перекрытие 517 байт и tcp_md5",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_awswaf:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=1,sniext+1:seqovl=517:seqovl_pattern=tls_google:tcp_md5 --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_md5:repeats=4 --lua-desync=multisplit:pos=1",
+    },
+    {
+        "name": "[Unfit v2-8] Triple-Fake Zero256 + SeqOvl 336 (Strict ISP)",
+        "desc": "Тройной фейк (zero4 + zero256 + Sferum) с seqovl 336 и Double QUIC для жёстких сетей",
+        "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:repeats=6 --lua-desync=fake:blob=zero256:tcp_seq=-10000:repeats=4 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=10,midsld:seqovl=336:seqovl_pattern=tls_sferum --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
+    },
+    {
         "name": "ALT14 Multidisorder STUN2 + Sochi (Flowseal 2.0)",
         "desc": "Лидер Flowseal 2.0: multidisorder (1,midsld) с фейками STUN2 + Sochi Park и QUIC udplen",
         "args": "--unfit-quic=udplen --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3 --lua-desync=fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
@@ -304,46 +344,6 @@ STRATEGIES: list[dict[str, str]] = [
         "name": "EXP Sferum + STUN2 SeqOvl 480 (Flowseal 2.0)",
         "desc": "Экспериментальный быстрый overlap 480 + Sferum и двойной QUIC для мобильных сетей",
         "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=4 --lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2",
-    },
-    {
-        "name": "[Unfit v2-1] Phantom QUIC Draft-29 + 7-Point Disorder",
-        "desc": "7-точечная нарезка SNI без фейков + наш QUIC Draft-29 Phantom Lua-протокол",
-        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=multidisorder:pos=1,midsld",
-    },
-    {
-        "name": "[Unfit v2-2] Double QUIC (v2 + D29) + Ghost TLS MD5",
-        "desc": "Двойной QUIC (v2 + Draft-29) + Ghost TLS с tcp_md5, rndsni и padencap",
-        "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_md5:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,rndsni,dupsid,padencap:tcp_md5:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_md5:tcp_seq=-10000:repeats=4 --lua-desync=multidisorder:pos=1,midsld",
-    },
-    {
-        "name": "[Unfit v2-3] Whitelist 5ka + AutoTTL + Fakeddisorder",
-        "desc": "AutoTTL (ip_autottl=2,2-12) + белый шаблон 5ka.ru + QUIC Phantom Draft-29",
-        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_5ka:tls_mod=rnd,dupsid,sni={fake_sni}:ip_autottl=2,2-12:tcp_ts=-600000:repeats=6 --lua-desync=fakeddisorder:pos=midsld:pattern=tls_5ka:ip_autottl=2,2-12:tcp_ts=-600000 --payload=http_req --lua-desync=fake:blob=tls_5ka:ip_autottl=2,2-12:repeats=4",
-    },
-    {
-        "name": "[Unfit v2-4] Deep Hostfakesplit + Midhost + QUIC Upgrade",
-        "desc": "Подмена хоста с разрезанием в midsld и QUIC Upgrade до v2",
-        "args": "--unfit-quic=upgrade --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_5ka:tcp_seq=-10000:repeats=4 --lua-desync=hostfakesplit:host={fake_sni}:midhost=midsld:disorder_after=endhost-1:tcp_seq=-10000",
-    },
-    {
-        "name": "[Unfit v2-5] Anti-Stateful Sochi MD5 + Double QUIC",
-        "desc": "Защита от stateful-ТСПУ: tcp_md5 + Sochi Park fakedsplit + Double QUIC",
-        "args": "--unfit-quic=double --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sochi_park:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=6 --lua-desync=fakedsplit:pos=midsld:tcp_md5:tcp_seq=-10000",
-    },
-    {
-        "name": "[Unfit v2-6] Syndata Sferum + Disorder + QUIC Upgrade",
-        "desc": "Вброс Sferum payload в TCP SYN пакет + multidisorder ClientHello + QUIC v2",
-        "args": "--unfit-quic=upgrade --payload=all --out-range=-s1 --lua-desync=syndata:blob=tls_sferum --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
-    },
-    {
-        "name": "[Unfit v2-7] Stealth AWSSNI + Overlap 517 + Phantom QUIC",
-        "desc": "Маскировка под AWS WAF + скрытое перекрытие 517 байт и tcp_md5",
-        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_awswaf:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=6 --lua-desync=multisplit:pos=1,sniext+1:seqovl=517:seqovl_pattern=tls_google:tcp_md5 --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_md5:repeats=4 --lua-desync=multisplit:pos=1",
-    },
-    {
-        "name": "[Unfit v2-8] Triple-Fake Zero256 + SeqOvl 336 (Strict ISP)",
-        "desc": "Тройной фейк (zero4 + zero256 + Sferum) с seqovl 336 и Double QUIC для жёстких сетей",
-        "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:repeats=6 --lua-desync=fake:blob=zero256:tcp_seq=-10000:repeats=4 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=10,midsld:seqovl=336:seqovl_pattern=tls_sferum --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
     },
 ]
 
@@ -782,6 +782,11 @@ def load_config() -> dict:
         cfg["index"] = idx
         cfg["strategy"] = STRATEGIES[idx - 1]["args"]
         migrated = True
+    elif cfg.get("strategy") in STRATEGY_STRINGS:
+        matched_idx = STRATEGY_STRINGS.index(cfg["strategy"]) + 1
+        if cfg.get("index") != matched_idx:
+            cfg["index"] = matched_idx
+            migrated = True
     if migrated and CONFIG_FILE.exists():
         try:
             save_config(cfg)

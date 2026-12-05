@@ -1,5 +1,5 @@
 {
-    "strategy": "--unfit-quic=udplen --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3 --lua-desync=fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
+    "strategy": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=multidisorder:pos=1,midsld",
     "index": 1,
     "udp_mode": "narrow",
     "youtube_ws_mode": "ws-disorder",
@@ -8,6 +8,6 @@
     "tg_dpi_bypass": true,
     "tg_proxy_enabled": true,
     "tg_proxy_port": 1443,
-    "tg_proxy_secret": "1f5c248fb5a59653d94c338c5fab145c",
+    "tg_proxy_secret": "1c74bc7b0cab6fc0a05dd977fe14f181",
     "desktop_shortcut_created": false
 }
