@@ -2,7 +2,7 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.4.1)
+## Возможности (v2.4.2)
 - **Ядро zapret2 + свои Lua-протоколы + Flowseal 2.0.0:** переход на `winws2.exe` / `nfqws2`, 8 наших кастомных протоколов `[Unfit v2-1..8]` на базе `lua/unfit-protocols.lua` (Phantom QUIC Draft-29, Double QUIC v2+D29, Syndata, Ghost MD5) в начале списка + 12 стратегий Flowseal 2.0 (`ALT14`, `Fake TLS Auto ALT4`, `ALT11`, `ALT13`, `EXP`, ...), режим **YouTube WS** (`wssize-compensate.lua`, `wssize-retry.lua`) и `quic-upgrade.lua` (QUIC v2)
 - **Epic Games / Fortnite в исключениях:** все домены Epic Games, Fortnite, Unreal Engine, EasyAntiCheat, Rocket League и Fall Guys вынесены в `list-exclude.txt`, чтобы онлайн-матчи (включая загрузку катки в Fortnite) грузились без сбоев
 - **Исправлена проверка Telegram и Авто-Тюнинга:** на главной Telegram проверяется живым прокси-зондом `tg_proxy.probe_proxy()` (когда запущен локальный WS-Мост), а в Авто-Тюнинге вместо `t.me` проверяется **DS CDN** (`cdn.discordapp.com`), исключая ложные срабатывания
@@ -44,7 +44,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.1.0 --product-version=2.4.1.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.2.0 --product-version=2.4.2.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

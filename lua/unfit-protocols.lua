@@ -23,6 +23,7 @@ local function extract_quic_ids(payload)
 end
 
 function unfit_quic_phantom(ctx, desync)
+    direction_cutoff_opposite(ctx, desync)
     if not desync.outgoing or not desync.dis.udp or not replay_first(desync) then
         return
     end
@@ -39,6 +40,7 @@ function unfit_quic_phantom(ctx, desync)
 end
 
 function unfit_quic_double_upgrade(ctx, desync)
+    direction_cutoff_opposite(ctx, desync)
     if not desync.outgoing or not desync.dis.udp or not replay_first(desync) then
         return
     end

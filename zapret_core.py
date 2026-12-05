@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.4.1"
+APP_VERSION = "2.4.2"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -246,9 +246,9 @@ YOUTUBE_WS_MODES = {
 
 STRATEGIES: list[dict[str, str]] = [
     {
-        "name": "[Unfit v2-1] Phantom QUIC Draft-29 + 7-Point Disorder",
-        "desc": "7-точечная нарезка SNI без фейков + наш QUIC Draft-29 Phantom Lua-протокол",
-        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=multidisorder:pos=1,midsld",
+        "name": "[Unfit v2-1] Phantom QUIC Draft-29 + Sochi MD5 + 7-Point Disorder",
+        "desc": "Флагман Unfit v2: фейк Sochi MD5 + 7-точечная нарезка SNI + QUIC Draft-29 Phantom",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_sochi_park:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=5 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=fake:blob=tls_sochi_park:tcp_md5:tcp_seq=-10000:repeats=3 --lua-desync=multidisorder:pos=1,midsld",
     },
     {
         "name": "[Unfit v2-2] Double QUIC (v2 + D29) + Ghost TLS MD5",
@@ -273,7 +273,7 @@ STRATEGIES: list[dict[str, str]] = [
     {
         "name": "[Unfit v2-6] Syndata Sferum + Disorder + QUIC Upgrade",
         "desc": "Вброс Sferum payload в TCP SYN пакет + multidisorder ClientHello + QUIC v2",
-        "args": "--unfit-quic=upgrade --payload=all --out-range=-s1 --lua-desync=syndata:blob=tls_sferum --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
+        "args": "--unfit-quic=upgrade --payload=all --out-range=-s1 --lua-desync=syndata:blob=tls_sferum --out-range=-d5 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,midsld --payload=http_req --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
     },
     {
         "name": "[Unfit v2-7] Stealth AWSSNI + Overlap 517 + Phantom QUIC",
@@ -944,9 +944,24 @@ def ensure_files_exist() -> None:
 
 
 def resolve_udp_ports(udp_mode: str) -> tuple[str, str]:
-    if udp_mode in ("wide", "narrow"):
+    if udp_mode == "wide":
         return "443,19294-19344,50000-65535", "19294-19344,50000-65535"
+    if udp_mode == "narrow":
+        return "443,19294-19344,50000-50100", "19294-19344,50000-50100"
     return "443,19294-19344,12", "19294-19344,12"
+
+
+def _has_active_ipset_entries(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = raw.strip()
+            if s and not s.startswith("#") and s not in ("203.0.113.113/32", "203.0.113.113"):
+                return True
+    except OSError:
+        pass
+    return False
 
 
 def _bin_asset(name: str, fallback: str = "") -> str:
@@ -1089,12 +1104,14 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--hostlist={(LISTS_DIR / 'list-general.txt').as_posix()}",
         f"--hostlist={(LISTS_DIR / 'list-general-user.txt').as_posix()}",
         "--import=h",
+        "--out-range=-n5",
         "--payload=quic_initial",
         *_build_quic_desync_args(quic_mode, is_general=True),
         "--new",
         "--name=DiscordVoice",
         f"--filter-udp={udp_voice_filter}",
         "--filter-l7=discord,stun",
+        "--out-range=-n5",
         "--payload=discord_ip_discovery,stun",
         "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6",
         "--new",
@@ -1114,11 +1131,13 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         "--name=DiscordMedia",
         "--filter-tcp=2053,2083,2087,2096,8443",
         "--hostlist-domains=discord.media,discord.gg,discord.com,discordapp.com,discordapp.net",
+        "--out-range=-d5",
         *strat_parts,
         "--new",
         "--name=DiscordCDN",
         "--filter-tcp=443",
         "--hostlist-domains=cdn.discordapp.com,media.discordapp.net,images-ext-1.discordapp.net,images-ext-2.discordapp.net,attachments.discordapp.net,discordcdn.com,discord.media,discord-attachments-uploads-prd.storage.googleapis.com",
+        "--out-range=-d5",
         *strat_parts,
         "--new",
         "--name=YoutubeGoogle",
@@ -1126,6 +1145,7 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--hostlist={(LISTS_DIR / 'list-google.txt').as_posix()}",
         f"--hostlist={(LISTS_DIR / 'list-gemini.txt').as_posix()}",
         "--import=h",
+        "--out-range=-d5",
         *strat_parts,
         "--new",
     ])
@@ -1135,12 +1155,14 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
             "--name=TelegramQuic",
             "--filter-udp=443",
             f"--hostlist={(LISTS_DIR / 'list-telegram.txt').as_posix()}",
+            "--out-range=-n5",
             "--payload=quic_initial",
             "--lua-desync=fake:blob=quic_5ka:repeats=11",
             "--new",
             "--name=TelegramWeb",
             "--filter-tcp=80,443",
             f"--hostlist={(LISTS_DIR / 'list-telegram.txt').as_posix()}",
+            "--out-range=-d5",
             *strat_parts,
             "--new",
             "--name=TelegramDC",
@@ -1162,21 +1184,28 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--hostlist={(LISTS_DIR / 'list-general.txt').as_posix()}",
         f"--hostlist={(LISTS_DIR / 'list-general-user.txt').as_posix()}",
         "--import=h",
-        *strat_parts,
-        "--new",
-        "--name=IPQuic",
-        "--filter-udp=443",
-        f"--ipset={(LISTS_DIR / 'ipset-all.txt').as_posix()}",
-        "--import=h",
-        "--payload=quic_initial",
-        "--lua-desync=fake:blob=quic_google:repeats=6",
-        "--new",
-        "--name=IPTLS",
-        "--filter-tcp=80,443,8443",
-        f"--ipset={(LISTS_DIR / 'ipset-all.txt').as_posix()}",
-        "--import=h",
+        "--out-range=-d5",
         *strat_parts,
     ])
+
+    if _has_active_ipset_entries(LISTS_DIR / "ipset-all.txt"):
+        args.extend([
+            "--new",
+            "--name=IPQuic",
+            "--filter-udp=443",
+            f"--ipset={(LISTS_DIR / 'ipset-all.txt').as_posix()}",
+            "--import=h",
+            "--out-range=-n5",
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=quic_google:repeats=6",
+            "--new",
+            "--name=IPTLS",
+            "--filter-tcp=80,443,8443",
+            f"--ipset={(LISTS_DIR / 'ipset-all.txt').as_posix()}",
+            "--import=h",
+            "--out-range=-d5",
+            *strat_parts,
+        ])
     return args
 
 
