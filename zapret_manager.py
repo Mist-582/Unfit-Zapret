@@ -593,11 +593,21 @@ class AutoTuneWorker(QObject):
                 return
 
             if core.IS_LINUX:
-                fw_ok, fw_err = core.setup_linux_firewall("443,19294-19344,50000-65535")
+                fw_ok, fw_err = core.setup_linux_firewall("443,19294-19344,50000-50100")
                 if not fw_ok:
                     self.log_msg.emit(f"[ОШИБКА] {fw_err}")
                     aborted_by_error = True
                     return
+
+            hosts_st = core.get_discord_hosts_status()
+            media_probe_ip = None
+            if not hosts_st["enabled"]:
+                cands = core.probe_discord_hosts_ips(timeout=1.5, max_ips=1)
+                if cands:
+                    media_probe_ip = cands[0]
+                    self.log_msg.emit(
+                        f"[Тюнер] Фикс hosts отключён: DS Media проверяется через доступный Cloudflare IP ({media_probe_ip})"
+                    )
 
             ws_mode = str(core.load_config().get("youtube_ws_mode", "ws-disorder") or "ws-disorder")
             test_cfg = {
@@ -678,7 +688,8 @@ class AutoTuneWorker(QObject):
                 with ThreadPoolExecutor(max_workers=3) as pool:
                     f_yt = pool.submit(core.check_url, "https://www.youtube.com", 4)
                     f_ds = pool.submit(core.check_url, "https://discord.com/api/v10/gateway", 4)
-                    f_cdn = pool.submit(core.check_url, "https://media.discordapp.net", 4)
+                    media_resolve = ("media.discordapp.net", media_probe_ip) if media_probe_ip else None
+                    f_cdn = pool.submit(core.check_url, "https://media.discordapp.net", 4, media_resolve)
                     yt_ok, yt_code = f_yt.result()
                     ds_ok, ds_code = f_ds.result()
                     cdn_ok, cdn_code = f_cdn.result()
@@ -690,7 +701,7 @@ class AutoTuneWorker(QObject):
                     pass
                 core.kill_winws(timeout=1.5, unload_driver=False)
                 if core.IS_LINUX and idx < total and not self._stop_requested:
-                    core.setup_linux_firewall("443,19294-19344,50000-65535")
+                    core.setup_linux_firewall("443,19294-19344,50000-50100")
 
                 ok_cnt = int(yt_ok) + int(ds_ok) + int(cdn_ok)
                 if ok_cnt == 3:
@@ -1458,7 +1469,7 @@ class MainWindow(QMainWindow):
         ds_hosts_lay.setSpacing(8)
         ds_hosts_top = QHBoxLayout()
         ds_hosts_top.setSpacing(10)
-        ds_hosts_lbl = QLabel("Фикс картинок Discord (hosts)", objectName="SectionTitle")
+        ds_hosts_lbl = QLabel("Фикс картинок (Discord + YouTube hosts)", objectName="SectionTitle")
         ds_hosts_lbl.setWordWrap(True)
         ds_hosts_top.addWidget(ds_hosts_lbl, 1)
         self.dash_ds_hosts_status = QLabel("● Отключён")
@@ -1467,7 +1478,7 @@ class MainWindow(QMainWindow):
         ds_hosts_lay.addLayout(ds_hosts_top)
 
         ds_hosts_sub = QLabel(
-            "Обходит IP-бан провайдера на media.discordapp.net и images-ext-*.discordapp.net через файл hosts",
+            "Обходит IP-бан провайдера на превью YouTube (i.ytimg.com) и картинки Discord (media.discordapp.net) через hosts",
             objectName="Muted",
         )
         ds_hosts_sub.setWordWrap(True)
@@ -1477,7 +1488,7 @@ class MainWindow(QMainWindow):
         ds_hosts_btns.setSpacing(6)
         self.btn_ds_hosts_toggle = QPushButton("Включить", objectName="AccentBtn")
         self.btn_ds_hosts_toggle.clicked.connect(self._on_toggle_discord_hosts)
-        self.btn_ds_hosts_refresh = QPushButton("Подобрать IP", objectName="SecondaryBtn")
+        self.btn_ds_hosts_refresh = QPushButton("Обновить IP", objectName="SecondaryBtn")
         self.btn_ds_hosts_refresh.clicked.connect(self._on_refresh_discord_hosts)
         ds_hosts_btns.addWidget(self.btn_ds_hosts_toggle)
         ds_hosts_btns.addWidget(self.btn_ds_hosts_refresh)
@@ -2237,8 +2248,12 @@ class MainWindow(QMainWindow):
     def _refresh_discord_hosts_ui(self):
         st = core.get_discord_hosts_status()
         if st["enabled"]:
-            self.dash_ds_hosts_status.setText(f"● Активен ({len(st['ips'])} IP)")
-            self.dash_ds_hosts_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
+            if st.get("has_youtube"):
+                self.dash_ds_hosts_status.setText(f"● Активен (DS {len(st['discord_ips'])} + YT {len(st['youtube_ips'])} IP)")
+                self.dash_ds_hosts_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
+            else:
+                self.dash_ds_hosts_status.setText(f"● Обновите IP (только DS {len(st['discord_ips'])} IP)")
+                self.dash_ds_hosts_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
             self.btn_ds_hosts_toggle.setText("Отключить")
             want_obj = "DangerStop"
         else:
@@ -2257,16 +2272,16 @@ class MainWindow(QMainWindow):
         self.btn_ds_hosts_refresh.setEnabled(False)
         self.btn_ds_hosts_toggle.setText("Применение...")
         if st["enabled"]:
-            self.append_log("Удаление записей Discord из файла hosts...")
+            self.append_log("Удаление записей Discord и YouTube из файла hosts...")
             self._run_bg(core.disable_discord_hosts_fix, self._after_discord_hosts_change)
         else:
-            self.append_log("Подбор доступных IP для media.discordapp.net и запись в hosts...")
+            self.append_log("Подбор доступных IP для картинок Discord и превью YouTube в hosts...")
             self._run_bg(core.enable_discord_hosts_fix, self._after_discord_hosts_change)
 
     def _on_refresh_discord_hosts(self):
         self.btn_ds_hosts_toggle.setEnabled(False)
         self.btn_ds_hosts_refresh.setEnabled(False)
-        self.append_log("Переподбор рабочих IP для картинок Discord (hosts)...")
+        self.append_log("Переподбор рабочих IP для картинок Discord и превью YouTube (hosts)...")
         self._run_bg(core.enable_discord_hosts_fix, self._after_discord_hosts_change)
 
     def _after_discord_hosts_change(self, res):

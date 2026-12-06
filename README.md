@@ -2,9 +2,9 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.4.3)
+## Возможности (v2.4.4)
 - **Ядро zapret2 + свои Lua-протоколы + Flowseal 2.0.0:** переход на `winws2.exe` / `nfqws2`, 8 наших кастомных протоколов `[Unfit v2-1..8]` на базе `lua/unfit-protocols.lua` (Phantom QUIC Draft-29, Double QUIC v2+D29, Syndata, Ghost MD5) в начале списка + 15 стратегий Flowseal 2.0 (`ALT9 Hostfakesplit Ozon`, `ALT6`, `ALT8`, `ALT14`, `Fake TLS Auto ALT4`, `ALT11`, `ALT13`, `EXP`, ...), режим **YouTube WS** (`wssize-compensate.lua`, `wssize-retry.lua`) и `quic-upgrade.lua` (QUIC v2)
-- **Фикс картинок Discord (`hosts`):** встроенный переключатель в один клик на главной вкладке подбирает доступные Cloudflare-адреса Discord и прописывает `media.discordapp.net` / `images-ext-*.discordapp.net` в `hosts` (обходит IP-блокировку картинок провайдером без VPN)
+- **Фикс картинок Discord и превью YouTube (`hosts`):** встроенный переключатель в один клик на главной вкладке подбирает доступные IP для превью YouTube (`i.ytimg.com`, `i9.ytimg.com`, `s.ytimg.com`) и медиа Discord (`media.discordapp.net`, `images-ext-*.discordapp.net`) и прописывает их в `hosts`; Авто-Тюнинг также тестирует `DS Media` через рабочий Cloudflare IP, даже если фикс `hosts` ещё выключен
 - **Epic Games / Fortnite в исключениях:** все домены Epic Games, Fortnite, Unreal Engine, EasyAntiCheat, Rocket League и Fall Guys вынесены в `list-exclude.txt`, чтобы онлайн-матчи (включая загрузку катки в Fortnite) грузились без сбоев
 - **Исправлена проверка Telegram и Авто-Тюнинга:** на главной Telegram проверяется живым прокси-зондом `tg_proxy.probe_proxy()` (когда запущен локальный WS-Мост), а в Авто-Тюнинге вместо `t.me` проверяется **DS CDN** (`cdn.discordapp.com`), исключая ложные срабатывания
 - **Установщик Inno Setup + `--standalone`:** единый установщик `Unfit-Zapret-Setup.exe` для удобной установки в `C:\UnfitZapret` (с автоматической выгрузкой `WinDivert` при обновлении, удалении и выходе) и `Unfit-Zapret-win64.zip` для бесшовного автообновления с сохранением `zapret_config.json` и `*-user.txt`
@@ -45,7 +45,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.3.0 --product-version=2.4.3.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.4.0 --product-version=2.4.4.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

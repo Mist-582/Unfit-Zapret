@@ -260,7 +260,7 @@ def _read_app_version() -> str:
         m = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', core_file.read_text(encoding="utf-8"))
         if m:
             return m.group(1)
-    return "2.4.3"
+    return "2.4.4"
 
 
 def _find_iscc() -> Optional[Path]:

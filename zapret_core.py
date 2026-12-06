@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.4.3"
+APP_VERSION = "2.4.4"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -1329,26 +1329,35 @@ def start_bypass_background(log_cb: Optional[Callable[[str], None]] = None) -> t
     return True, "Обход успешно запущен в фоне"
 
 
-def check_url(url: str, timeout: int = 4) -> tuple[bool, str]:
+def check_url(
+    url: str,
+    timeout: int = 4,
+    resolve_host_ip: Optional[tuple[str, str]] = None,
+) -> tuple[bool, str]:
     try:
+        cmd = [
+            CURL_EXE,
+            "-k",
+            "-4",
+            "-s",
+            "--noproxy",
+            "*",
+        ]
+        if resolve_host_ip and resolve_host_ip[0] and resolve_host_ip[1]:
+            cmd.extend(["--resolve", f"{resolve_host_ip[0]}:443:{resolve_host_ip[1]}"])
+        cmd.extend([
+            "-o",
+            os.devnull,
+            "-w",
+            "%{http_code}",
+            "--max-time",
+            str(timeout),
+            "--connect-timeout",
+            str(timeout),
+            url,
+        ])
         res = subprocess.run(
-            [
-                CURL_EXE,
-                "-k",
-                "-4",
-                "-s",
-                "--noproxy",
-                "*",
-                "-o",
-                os.devnull,
-                "-w",
-                "%{http_code}",
-                "--max-time",
-                str(timeout),
-                "--connect-timeout",
-                str(timeout),
-                url,
-            ],
+            cmd,
             capture_output=True,
             text=True,
             timeout=timeout + 2,
@@ -3255,6 +3264,27 @@ DISCORD_HOSTS_CANDIDATE_IPS = (
     "162.159.134.233",
     "162.159.135.233",
 )
+YOUTUBE_HOSTS_DOMAINS = (
+    "i.ytimg.com",
+    "i1.ytimg.com",
+    "i2.ytimg.com",
+    "i3.ytimg.com",
+    "i4.ytimg.com",
+    "i9.ytimg.com",
+    "s.ytimg.com",
+    "ytimg.com",
+    "ytimg.l.google.com",
+)
+YOUTUBE_HOSTS_CANDIDATE_IPS = (
+    "142.251.152.4",
+    "142.251.157.4",
+    "142.251.156.13",
+    "209.85.233.100",
+    "173.194.222.100",
+    "64.233.162.100",
+    "74.125.131.100",
+    "74.125.205.100",
+)
 
 
 def get_system_hosts_path() -> Path:
@@ -3304,7 +3334,7 @@ def _flush_dns_cache() -> None:
 
 
 def probe_discord_hosts_ips(timeout: float = 1.5, max_ips: int = 4) -> list[str]:
-    def _probe_one(ip: str) -> tuple[float, str] | None:
+    def _probe_one(ip: str) -> Optional[tuple[float, str]]:
         started = time.monotonic()
         try:
             with socket.create_connection((ip, 443), timeout=timeout):
@@ -3324,9 +3354,53 @@ def probe_discord_hosts_ips(timeout: float = 1.5, max_ips: int = 4) -> list[str]
     return chosen if chosen else list(DISCORD_HOSTS_CANDIDATE_IPS[:max_ips])
 
 
+def probe_youtube_hosts_ips(timeout: float = 2.0, max_ips: int = 2) -> list[str]:
+    pool_ips: list[str] = []
+    for ref_host in ("www.youtube.com", "yt3.ggpht.com"):
+        try:
+            for info in socket.getaddrinfo(ref_host, 443, socket.AF_INET, socket.SOCK_STREAM):
+                ip = info[4][0]
+                if ip not in pool_ips:
+                    pool_ips.append(ip)
+                    if len(pool_ips) >= 4:
+                        break
+        except OSError:
+            pass
+    for ip in YOUTUBE_HOSTS_CANDIDATE_IPS:
+        if ip not in pool_ips:
+            pool_ips.append(ip)
+
+    ctx = ssl.create_default_context()
+
+    def _probe_tls(ip: str) -> Optional[tuple[float, str]]:
+        started = time.monotonic()
+        try:
+            with socket.create_connection((ip, 443), timeout=timeout) as sock:
+                sock.settimeout(timeout)
+                with ctx.wrap_socket(sock, server_hostname="i.ytimg.com"):
+                    return (time.monotonic() - started, ip)
+        except Exception:
+            return None
+
+    hits: list[tuple[float, str]] = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(pool_ips)))) as pool:
+        futs = [pool.submit(_probe_tls, ip) for ip in pool_ips[:10]]
+        for fut in as_completed(futs):
+            res = fut.result()
+            if res is not None:
+                hits.append(res)
+    hits.sort(key=lambda item: item[0])
+    chosen = [ip for _, ip in hits[:max_ips]]
+    return chosen if chosen else list(YOUTUBE_HOSTS_CANDIDATE_IPS[:max_ips])
+
+
 def get_discord_hosts_status(hosts_path: Optional[Path] = None) -> dict:
     hp = hosts_path or get_system_hosts_path()
     ips: list[str] = []
+    discord_ips: list[str] = []
+    youtube_ips: list[str] = []
+    yt_set = set(YOUTUBE_HOSTS_DOMAINS)
+    ds_set = set(DISCORD_HOSTS_DOMAINS)
     enabled = False
     try:
         if hp.is_file():
@@ -3343,19 +3417,37 @@ def get_discord_hosts_status(hosts_path: Optional[Path] = None) -> dict:
                     continue
                 if inside and s and not s.startswith("#"):
                     parts = s.split()
-                    if parts and parts[0] not in ips:
-                        ips.append(parts[0])
+                    if len(parts) >= 2:
+                        ip, dom = parts[0], parts[1].lower()
+                        if ip not in ips:
+                            ips.append(ip)
+                        if dom in yt_set and ip not in youtube_ips:
+                            youtube_ips.append(ip)
+                        elif dom in ds_set and ip not in discord_ips:
+                            discord_ips.append(ip)
     except OSError:
         pass
-    return {"enabled": enabled, "ips": ips, "path": str(hp)}
+    return {
+        "enabled": enabled,
+        "ips": ips,
+        "discord_ips": discord_ips,
+        "youtube_ips": youtube_ips,
+        "has_youtube": bool(youtube_ips),
+        "path": str(hp),
+    }
 
 
 def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path] = None) -> tuple[bool, str]:
     hp = hosts_path or get_system_hosts_path()
-    ips = probe_discord_hosts_ips() if auto_probe else list(DISCORD_HOSTS_CANDIDATE_IPS[:4])
+    ds_ips = probe_discord_hosts_ips() if auto_probe else list(DISCORD_HOSTS_CANDIDATE_IPS[:4])
+    yt_ips = probe_youtube_hosts_ips() if auto_probe else list(YOUTUBE_HOSTS_CANDIDATE_IPS[:2])
+
     block_lines = [DISCORD_HOSTS_START]
-    for ip in ips:
+    for ip in ds_ips:
         for dom in DISCORD_HOSTS_DOMAINS:
+            block_lines.append(f"{ip} {dom}")
+    for ip in yt_ips:
+        for dom in YOUTUBE_HOSTS_DOMAINS:
             block_lines.append(f"{ip} {dom}")
     block_lines.append(DISCORD_HOSTS_END)
 
@@ -3372,7 +3464,7 @@ def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path]
         return False, f"Ошибка записи hosts: {e}"
 
     _flush_dns_cache()
-    return True, f"Фикс картинок Discord включён через hosts ({len(ips)} IP: {', '.join(ips)})"
+    return True, f"Фикс картинок включён через hosts (Discord: {', '.join(ds_ips)}; YouTube: {', '.join(yt_ips)})"
 
 
 def disable_discord_hosts_fix(hosts_path: Optional[Path] = None) -> tuple[bool, str]:
@@ -3389,5 +3481,5 @@ def disable_discord_hosts_fix(hosts_path: Optional[Path] = None) -> tuple[bool, 
         return False, f"Ошибка очистки hosts: {e}"
 
     _flush_dns_cache()
-    return True, "Фикс картинок Discord отключён, записи из hosts удалены"
+    return True, "Фикс картинок Discord и YouTube отключён, записи из hosts удалены"
 
