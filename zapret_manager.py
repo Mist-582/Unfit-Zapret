@@ -1496,6 +1496,43 @@ class MainWindow(QMainWindow):
         ds_hosts_lay.addLayout(ds_hosts_btns)
         lay.addWidget(ds_hosts_card)
 
+        sec_card = QFrame(objectName="Card")
+        sec_lay = QVBoxLayout(sec_card)
+        sec_lay.setContentsMargins(18, 14, 18, 14)
+        sec_lay.setSpacing(8)
+        sec_top = QHBoxLayout()
+        sec_top.setSpacing(10)
+        sec_lbl = QLabel("Антивирус и целостность файлов", objectName="SectionTitle")
+        sec_lbl.setWordWrap(True)
+        sec_top.addWidget(sec_lbl, 1)
+        self.dash_integrity_status = QLabel("● Проверка...")
+        self.dash_integrity_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+        sec_top.addWidget(self.dash_integrity_status)
+        sec_lay.addLayout(sec_top)
+
+        sec_sub = QLabel(
+            "Защищает папку и WinDivert/winws2 от удаления Защитником Windows и восстанавливает недостающие файлы",
+            objectName="Muted",
+        )
+        sec_sub.setWordWrap(True)
+        sec_lay.addWidget(sec_sub)
+
+        sec_btns = QHBoxLayout()
+        sec_btns.setSpacing(6)
+        if core.IS_WINDOWS:
+            self.btn_dash_defender_add = QPushButton("Добавить в исключения", objectName="AccentBtn")
+            self.btn_dash_defender_add.clicked.connect(self._on_add_defender_exclusions)
+            sec_btns.addWidget(self.btn_dash_defender_add)
+        self.btn_dash_check_integrity = QPushButton("Проверить целостность", objectName="SecondaryBtn")
+        self.btn_dash_check_integrity.clicked.connect(self._on_check_integrity)
+        self.btn_dash_repair_files = QPushButton("Восстановить файлы", objectName="SecondaryBtn")
+        self.btn_dash_repair_files.clicked.connect(self._on_repair_files)
+        sec_btns.addWidget(self.btn_dash_check_integrity)
+        sec_btns.addWidget(self.btn_dash_repair_files)
+        sec_btns.addStretch(1)
+        sec_lay.addLayout(sec_btns)
+        lay.addWidget(sec_card)
+
         test_card = QFrame(objectName="Card")
         test_lay = QVBoxLayout(test_card)
         test_lay.setContentsMargins(18, 16, 18, 16)
@@ -1775,6 +1812,38 @@ class MainWindow(QMainWindow):
         scan_lay.addWidget(self.btn_scan_vpn)
         lay.addWidget(scan_card)
 
+        dbd_card = QFrame(objectName="Card")
+        dbd_lay = QVBoxLayout(dbd_card)
+        dbd_lay.setContentsMargins(18, 14, 18, 14)
+        dbd_lay.setSpacing(8)
+        dbd_top = QHBoxLayout()
+        dbd_top.setSpacing(10)
+        dbd_top.addWidget(QLabel("Dead by Daylight • Исключения и hosts-фикс", objectName="SectionTitle"), 1)
+        self.dbd_hosts_status_lbl = QLabel("● Загрузка...")
+        self.dbd_hosts_status_lbl.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+        dbd_top.addWidget(self.dbd_hosts_status_lbl)
+        dbd_lay.addLayout(dbd_top)
+
+        dbd_sub = QLabel(
+            "Домены DbD/BHVR и EAC добавлены в list-exclude.txt, чтобы Zapret не ломал авторизацию и лобби. "
+            "При блокировке CDN/CloudFront провайдером включите DbD hosts или запустите проверку серверов.",
+            objectName="Muted",
+        )
+        dbd_sub.setWordWrap(True)
+        dbd_lay.addWidget(dbd_sub)
+
+        dbd_btns = QHBoxLayout()
+        dbd_btns.setSpacing(6)
+        self.btn_dbd_hosts_toggle = QPushButton("Включить DbD hosts", objectName="AccentBtn")
+        self.btn_dbd_hosts_toggle.clicked.connect(self._on_toggle_dbd_hosts)
+        self.btn_dbd_diag = QPushButton("Проверить DbD", objectName="SecondaryBtn")
+        self.btn_dbd_diag.clicked.connect(self._on_diagnose_dbd)
+        dbd_btns.addWidget(self.btn_dbd_hosts_toggle)
+        dbd_btns.addWidget(self.btn_dbd_diag)
+        dbd_btns.addStretch(1)
+        dbd_lay.addLayout(dbd_btns)
+        lay.addWidget(dbd_card)
+
         ed_card = QFrame(objectName="Card")
         ed_lay = QVBoxLayout(ed_card)
         ed_lay.setContentsMargins(18, 14, 18, 14)
@@ -1835,10 +1904,20 @@ class MainWindow(QMainWindow):
         top.addWidget(btn_mk_shortcut)
         top.addWidget(btn_open_dir)
         if core.IS_WINDOWS:
-            btn_defender = QPushButton("Защитник Windows", objectName="SecondaryBtn")
-            btn_defender.setToolTip("Открыть настройки Безопасности Windows, чтобы при желании вручную добавить папку программы в исключения")
+            self.btn_logs_defender_add = QPushButton("В исключения Защитника", objectName="AccentBtn")
+            self.btn_logs_defender_add.setToolTip("Автоматически добавить папку программы, bin/ и exe-файлы в исключения Защитника Windows")
+            self.btn_logs_defender_add.clicked.connect(self._on_add_defender_exclusions)
+            top.addWidget(self.btn_logs_defender_add)
+            btn_defender = QPushButton("Открыть Защитника", objectName="SecondaryBtn")
+            btn_defender.setToolTip("Открыть настройки Безопасности Windows вручную")
             btn_defender.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("windowsdefender://threatsettings")))
             top.addWidget(btn_defender)
+        self.btn_logs_check_integrity = QPushButton("Проверить файлы", objectName="SecondaryBtn")
+        self.btn_logs_check_integrity.clicked.connect(self._on_check_integrity)
+        self.btn_logs_repair_files = QPushButton("Восстановить файлы", objectName="SecondaryBtn")
+        self.btn_logs_repair_files.clicked.connect(self._on_repair_files)
+        top.addWidget(self.btn_logs_check_integrity)
+        top.addWidget(self.btn_logs_repair_files)
         top.addWidget(btn_clear_log)
         lay.addLayout(top)
 
@@ -2300,6 +2379,187 @@ class MainWindow(QMainWindow):
             self.append_log(f"Ошибка фикса Discord hosts: {payload}")
             QMessageBox.warning(self, "Фикс картинок Discord", str(payload))
 
+    def _refresh_dbd_hosts_ui(self):
+        if not hasattr(self, "dbd_hosts_status_lbl"):
+            return
+        st = core.get_dbd_hosts_status()
+        if st["enabled"]:
+            self.dbd_hosts_status_lbl.setText(
+                f"● DbD hosts активен (CF {len(st['cloudfront_ips'])} + Edge {len(st['cloudflare_ips'])} IP)"
+            )
+            self.dbd_hosts_status_lbl.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
+            self.btn_dbd_hosts_toggle.setText("Отключить DbD hosts")
+            want_obj = "DangerStop"
+        else:
+            self.dbd_hosts_status_lbl.setText("● Исключения DbD активны • hosts выкл.")
+            self.dbd_hosts_status_lbl.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+            self.btn_dbd_hosts_toggle.setText("Включить DbD hosts")
+            want_obj = "AccentBtn"
+        if self.btn_dbd_hosts_toggle.objectName() != want_obj:
+            self.btn_dbd_hosts_toggle.setObjectName(want_obj)
+            self.btn_dbd_hosts_toggle.style().unpolish(self.btn_dbd_hosts_toggle)
+            self.btn_dbd_hosts_toggle.style().polish(self.btn_dbd_hosts_toggle)
+
+    def _on_toggle_dbd_hosts(self):
+        st = core.get_dbd_hosts_status()
+        self.btn_dbd_hosts_toggle.setEnabled(False)
+        self.btn_dbd_diag.setEnabled(False)
+        if st["enabled"]:
+            self.append_log("Удаление записей Dead by Daylight из файла hosts...")
+            self._run_bg(core.disable_dbd_hosts_fix, self._after_dbd_hosts_change)
+        else:
+            self.append_log("Подбор рабочих CloudFront/Cloudflare IP для Dead by Daylight...")
+            self._run_bg(core.enable_dbd_hosts_fix, self._after_dbd_hosts_change)
+
+    def _after_dbd_hosts_change(self, res):
+        self.btn_dbd_hosts_toggle.setEnabled(True)
+        self.btn_dbd_diag.setEnabled(True)
+        self._refresh_dbd_hosts_ui()
+        ok_call, payload = res
+        if ok_call:
+            ok, msg = payload
+            self.append_log(msg)
+            if ok:
+                QMessageBox.information(self, "Dead by Daylight", msg)
+            else:
+                QMessageBox.warning(self, "Dead by Daylight", msg)
+        else:
+            self.append_log(f"Ошибка DbD hosts: {payload}")
+            QMessageBox.warning(self, "Dead by Daylight", str(payload))
+
+    def _on_diagnose_dbd(self):
+        self.btn_dbd_diag.setEnabled(False)
+        self.btn_dbd_hosts_toggle.setEnabled(False)
+        self.dbd_hosts_status_lbl.setText("● Проверка серверов DbD...")
+        self.append_log("Проверка серверов Dead by Daylight (BHVR Auth, CDN, EAC, AWS GameLift)...")
+        self._run_bg(core.diagnose_dbd_connectivity, self._after_diagnose_dbd)
+
+    def _after_diagnose_dbd(self, res):
+        self.btn_dbd_diag.setEnabled(True)
+        self.btn_dbd_hosts_toggle.setEnabled(True)
+        self._refresh_dbd_hosts_ui()
+        ok_call, payload = res
+        if not ok_call or not isinstance(payload, dict):
+            self.append_log(f"Ошибка диагностики DbD: {payload}")
+            QMessageBox.warning(self, "Dead by Daylight", str(payload))
+            return
+        lines = []
+        for c in payload["checks"]:
+            mark = "OK" if c["ok"] else "FAIL"
+            line = f"[{mark}] {c['label']} ({c['host']}): {c['info']}"
+            lines.append(line)
+            self.append_log("  " + line)
+        verdict = payload["verdict"]
+        self.append_log(f"Итог DbD ({payload['ok_count']}/{payload['total']}): {verdict}")
+        report_txt = "\n".join(lines) + f"\n\n{verdict}"
+        if payload["ok_count"] == payload["total"]:
+            QMessageBox.information(self, "Диагностика Dead by Daylight", report_txt)
+        else:
+            QMessageBox.warning(self, "Диагностика Dead by Daylight", report_txt)
+
+    def _apply_integrity_badge(self, report: dict):
+        if not hasattr(self, "dash_integrity_status"):
+            return
+        ok = bool(report.get("ok"))
+        present = int(report.get("present", 0))
+        total = int(report.get("total", 0))
+        bad = len(report.get("missing") or []) + len(report.get("corrupted") or [])
+        if ok:
+            self.dash_integrity_status.setText(f"● Файлы {present}/{total} OK")
+            self.dash_integrity_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
+        else:
+            self.dash_integrity_status.setText(f"● Проблемных файлов: {bad} ({present}/{total})")
+            self.dash_integrity_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
+
+    def _set_sec_buttons_enabled(self, enabled: bool):
+        for attr in (
+            "btn_dash_defender_add",
+            "btn_dash_check_integrity",
+            "btn_dash_repair_files",
+            "btn_logs_defender_add",
+            "btn_logs_check_integrity",
+            "btn_logs_repair_files",
+        ):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setEnabled(enabled)
+
+    def _on_add_defender_exclusions(self):
+        self._set_sec_buttons_enabled(False)
+        self.append_log("Добавление папки и файлов Unfit Zapret в исключения Защитника Windows...")
+        self._run_bg(core.add_defender_exclusions, self._after_add_defender_exclusions)
+
+    def _after_add_defender_exclusions(self, res):
+        self._set_sec_buttons_enabled(True)
+        ok_call, payload = res
+        if not ok_call:
+            self.append_log(f"Ошибка Защитника Windows: {payload}")
+            QMessageBox.warning(self, "Защитник Windows", str(payload))
+            return
+        ok, msg = payload
+        self.append_log(msg.replace("\n", " | "))
+        if ok:
+            QMessageBox.information(self, "Защитник Windows", msg)
+        else:
+            QMessageBox.warning(self, "Защитник Windows", msg)
+        self._refresh_diagnostics()
+
+    def _on_check_integrity(self):
+        self._set_sec_buttons_enabled(False)
+        self.append_log("Проверка целостности файлов (движок, WinDivert, .bin, Lua, списки)...")
+        self._run_bg(core.check_files_integrity, self._after_check_integrity)
+
+    def _after_check_integrity(self, res):
+        self._set_sec_buttons_enabled(True)
+        ok_call, report = res
+        if not ok_call or not isinstance(report, dict):
+            self.append_log(f"Ошибка проверки целостности: {report}")
+            QMessageBox.warning(self, "Проверка целостности", str(report))
+            return
+        self._apply_integrity_badge(report)
+        self._refresh_diagnostics()
+        missing = report.get("missing") or []
+        corrupted = report.get("corrupted") or []
+        if report.get("ok"):
+            msg = f"Все {report['present']}/{report['total']} файлов проверены и целы."
+            self.append_log(msg)
+            QMessageBox.information(self, "Проверка целостности", msg)
+            return
+        lines = [f"Проверенные файлы: {report['present']}/{report['total']}."]
+        if missing:
+            lines.append("Отсутствуют:\n• " + "\n• ".join(missing[:12]))
+            if len(missing) > 12:
+                lines.append(f"... и ещё {len(missing) - 12}")
+        if corrupted:
+            lines.append("Повреждены / 0 Б:\n• " + "\n• ".join(corrupted[:12]))
+        lines.append("\nНажмите «Восстановить файлы», чтобы скачать или распаковать их заново.")
+        msg = "\n\n".join(lines)
+        self.append_log(f"Обнаружены проблемы целостности: отсутствует={len(missing)}, повреждено={len(corrupted)}")
+        QMessageBox.warning(self, "Проверка целостности", msg)
+
+    def _on_repair_files(self):
+        self._set_sec_buttons_enabled(False)
+        self.append_log("Восстановление отсутствующих или повреждённых файлов...")
+        self._run_bg(core.repair_missing_files, self._after_repair_files)
+
+    def _after_repair_files(self, res):
+        self._set_sec_buttons_enabled(True)
+        ok_call, payload = res
+        if not ok_call:
+            self.append_log(f"Ошибка восстановления: {payload}")
+            QMessageBox.warning(self, "Восстановление файлов", str(payload))
+            self.refresh_all_state()
+            return
+        ok, msg, report = payload
+        if isinstance(report, dict):
+            self._apply_integrity_badge(report)
+        self.append_log(msg)
+        self.refresh_all_state()
+        if ok:
+            QMessageBox.information(self, "Восстановление файлов", msg)
+        else:
+            QMessageBox.warning(self, "Восстановление файлов", msg)
+
     def _on_create_shortcut(self):
         ok, msg = core.create_desktop_shortcut()
         self.append_log(msg)
@@ -2365,6 +2625,8 @@ class MainWindow(QMainWindow):
         self._refresh_tg_ui()
         self._refresh_dns_ai_ui()
         self._refresh_discord_hosts_ui()
+        self._refresh_dbd_hosts_ui()
+        self._refresh_diagnostics()
 
         info = core.get_autorun_info()
         if info["enabled"]:
@@ -2394,8 +2656,22 @@ class MainWindow(QMainWindow):
     def _start_startup_network_tasks(self):
         self._latest_release_url = f"https://github.com/{core.GITHUB_OWNER}/{core.GITHUB_REPO}/releases"
         self._latest_asset_url = ""
+        self._run_bg(core.check_files_integrity, self._on_startup_integrity_checked)
         self._run_bg(core.fetch_github_avatar, self._on_avatar_loaded)
         self._on_check_updates(silent=True)
+
+    def _on_startup_integrity_checked(self, res):
+        ok_call, report = res
+        if not ok_call or not isinstance(report, dict):
+            return
+        self._apply_integrity_badge(report)
+        self._refresh_diagnostics()
+        if not report.get("ok"):
+            bad = (report.get("missing") or []) + (report.get("corrupted") or [])
+            self.append_log(
+                f"[Целостность] Отсутствуют или повреждены файлы ({len(bad)}): {', '.join(bad[:5])}. "
+                "Нажмите «Восстановить файлы»."
+            )
 
     def _on_avatar_loaded(self, res):
         ok_call, raw = res
@@ -2938,13 +3214,17 @@ class MainWindow(QMainWindow):
         self.refresh_all_state()
 
     def _refresh_diagnostics(self):
+        integrity = core.check_files_integrity()
+        self._apply_integrity_badge(integrity)
         if core.IS_WINDOWS:
             drv = "WinDivert32.sys" if (core.BIN_DIR / "WinDivert32.sys").exists() and not (core.BIN_DIR / "WinDivert64.sys").exists() else "WinDivert64.sys"
             checks = [
+                ("winws2.exe", (core.BIN_DIR / "winws2.exe").exists()),
                 ("winws.exe", (core.BIN_DIR / "winws.exe").exists()),
                 ("WinDivert.dll", (core.BIN_DIR / "WinDivert.dll").exists()),
                 (drv, (core.BIN_DIR / drv).exists()),
                 ("cygwin1.dll", (core.BIN_DIR / "cygwin1.dll").exists()),
+                (f"Целостность {integrity['present']}/{integrity['total']}", integrity["ok"]),
                 ("zapret_config.json", core.CONFIG_FILE.exists()),
             ]
         else:
@@ -2954,15 +3234,19 @@ class MainWindow(QMainWindow):
                 (engine_bin.name, engine_bin.exists()),
                 ("nft/iptables", bool(_shutil.which("nft") or _shutil.which("iptables"))),
                 ("curl", bool(_shutil.which("curl"))),
+                (f"Целостность {integrity['present']}/{integrity['total']}", integrity["ok"]),
                 ("zapret_config.json", core.CONFIG_FILE.exists()),
             ]
         parts = [f"{name}: {'OK' if ok else 'НЕТ'}" for name, ok in checks]
         autorun_log_info = ""
+        if not integrity["ok"]:
+            bad = integrity["missing"] + integrity["corrupted"]
+            autorun_log_info += f"\nНе хватает / повреждены: {', '.join(bad[:8])}"
         if core.AUTORUN_LOG_FILE.exists():
             try:
                 lines = core.AUTORUN_LOG_FILE.read_text(encoding="utf-8", errors="ignore").strip().splitlines()
                 if lines:
-                    autorun_log_info = f"\nПоследняя запись автозапуска: {lines[-1]}"
+                    autorun_log_info += f"\nПоследняя запись автозапуска: {lines[-1]}"
             except Exception:
                 pass
         self.diag_label.setText(f"[{core.get_platform_label()}]  " + "   |   ".join(parts) + autorun_log_info)

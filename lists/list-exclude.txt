@@ -166,3 +166,15 @@ daily-cloudcode-pa.sandbox.googleapis.com
 aicode.googleapis.com
 antigravity.google
 google.com
+deadbydaylight.com
+bhvr.com
+bhvrdbd.com
+bhvronline.com
+account.bhvr.com
+steam.live.bhvrdbd.com
+brill.live.bhvrdbd.com
+cdn.live.bhvrdbd.com
+latest.live.bhvrdbd.com
+ac.live.bhvrdbd.com
+api.live.bhvrdbd.com
+sessions.bhvr.com

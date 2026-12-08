@@ -2,8 +2,10 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.4.4)
+## Возможности (v2.4.5)
 - **Ядро zapret2 + свои Lua-протоколы + Flowseal 2.0.0:** переход на `winws2.exe` / `nfqws2`, 8 наших кастомных протоколов `[Unfit v2-1..8]` на базе `lua/unfit-protocols.lua` (Phantom QUIC Draft-29, Double QUIC v2+D29, Syndata, Ghost MD5) в начале списка + 15 стратегий Flowseal 2.0 (`ALT9 Hostfakesplit Ozon`, `ALT6`, `ALT8`, `ALT14`, `Fake TLS Auto ALT4`, `ALT11`, `ALT13`, `EXP`, ...), режим **YouTube WS** (`wssize-compensate.lua`, `wssize-retry.lua`) и `quic-upgrade.lua` (QUIC v2)
+- **Антивирус и целостность файлов:** кнопка в один клик **«Добавить в исключения Защитника»** (`Add-MpPreference` для папки программы, `bin/` и `winws2.exe`/`winws.exe`) + проверка целостности 53 ключевых компонентов (движки, WinDivert, `.bin`-шаблоны, Lua, списки) и их автоматическое восстановление с GitHub или встроенного пакета, если антивирус удалил файлы
+- **Фикс Dead by Daylight + Epic Games / Fortnite:** домены `deadbydaylight.com`, `bhvr.com`, `bhvrdbd.com`, `bhvronline.com` и EAC вынесены в `list-exclude.txt` (и `GAME_KEYWORDS` расширен для DbD/Fortnite/BattlEye), плюс на вкладке «Исключения» доступны диагностика серверов DbD (`BHVR Auth`, `CDN`, `EAC`, `AWS GameLift`) и hosts-фикс подбора рабочих CloudFront/Cloudflare IP
 - **Фикс картинок Discord и превью YouTube (`hosts`):** встроенный переключатель в один клик на главной вкладке подбирает доступные IP для превью YouTube (`i.ytimg.com`, `i9.ytimg.com`, `s.ytimg.com`) и медиа Discord (`media.discordapp.net`, `images-ext-*.discordapp.net`) и прописывает их в `hosts`; Авто-Тюнинг также тестирует `DS Media` через рабочий Cloudflare IP, даже если фикс `hosts` ещё выключен
 - **Epic Games / Fortnite в исключениях:** все домены Epic Games, Fortnite, Unreal Engine, EasyAntiCheat, Rocket League и Fall Guys вынесены в `list-exclude.txt`, чтобы онлайн-матчи (включая загрузку катки в Fortnite) грузились без сбоев
 - **Исправлена проверка Telegram и Авто-Тюнинга:** на главной Telegram проверяется живым прокси-зондом `tg_proxy.probe_proxy()` (когда запущен локальный WS-Мост), а в Авто-Тюнинге вместо `t.me` проверяется **DS CDN** (`cdn.discordapp.com`), исключая ложные срабатывания
@@ -28,7 +30,7 @@
 2. Запустите установщик от имени администратора — он установит программу в `C:\UnfitZapret`, настроит права и создаст ярлык на рабочем столе; дальнейшие обновления скачиваются и применяются автоматически из интерфейса.
 
 ### Если сработал Защитник Windows
-Программа использует легитимный open-source драйвер перехвата пакетов `WinDivert64.sys` и утилиту `winws.exe` (как в оригинальном `zapret`). Если Защитник Windows по ошибке блокирует папку программы, откройте **Безопасность Windows → Защита от вирусов и угроз → Управление настройками → Исключения** (или нажмите кнопку **«Защитник Windows»** на вкладке «Логи и файлы») и добавьте папку установки (например, `C:\UnfitZapret`) вручную.
+Программа использует легитимный open-source драйвер перехвата пакетов `WinDivert64.sys` и утилиту `winws2.exe` (как в оригинальном `zapret2`). На Главной и во вкладке «Логи и файлы» есть кнопки **«Добавить в исключения»** (для Windows Defender) и **«Проверить целостность» / «Восстановить файлы»** — они защищают папку от ложных срабатываний и автоматически скачивают удалённые антивирусом компоненты. При использовании стороннего антивируса нажмите **«Открыть Защитника»** или добавьте папку установки (например, `C:\UnfitZapret`) в исключения вручную.
 
 ### Windows (32-bit x86)
 1. Скачайте и распакуйте `Unfit-Zapret-win-x86.zip` (требуется Python 3.10+ и `pip install PyQt6`).
@@ -45,7 +47,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.4.0 --product-version=2.4.4.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.5.0 --product-version=2.4.5.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

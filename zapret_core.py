@@ -53,7 +53,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.4.4"
+APP_VERSION = "2.4.5"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -413,6 +413,8 @@ GAME_KEYWORDS = (
     "steam", "epicgameslauncher", "riotclient", "origin", "uplay", "ubisoft",
     "gaijin", "warthunder", "cs2", "dota2", "valorant", "league of legends",
     "rust", "gta", "fivem", "battle.net", "ea desktop", "roblox", "minecraft",
+    "deadbydaylight", "bhvr", "easyanticheat", "fortnite", "battleye",
+    "helldivers", "apex", "pubg",
 )
 
 
@@ -3294,15 +3296,15 @@ def get_system_hosts_path() -> Path:
     return Path("/etc/hosts")
 
 
-def _strip_discord_hosts_block(text: str) -> str:
+def _strip_hosts_block(text: str, start_marker: str, end_marker: str) -> str:
     out_lines: list[str] = []
     inside = False
     for raw in text.splitlines():
         stripped = raw.strip()
-        if stripped == DISCORD_HOSTS_START:
+        if stripped == start_marker:
             inside = True
             continue
-        if stripped == DISCORD_HOSTS_END:
+        if stripped == end_marker:
             inside = False
             continue
         if not inside:
@@ -3310,6 +3312,64 @@ def _strip_discord_hosts_block(text: str) -> str:
     while out_lines and not out_lines[-1].strip():
         out_lines.pop()
     return ("\n".join(out_lines) + "\n") if out_lines else ""
+
+
+def _strip_discord_hosts_block(text: str) -> str:
+    return _strip_hosts_block(text, DISCORD_HOSTS_START, DISCORD_HOSTS_END)
+
+
+def _read_hosts_block_entries(hosts_path: Path, start_marker: str, end_marker: str) -> tuple[bool, list[tuple[str, str]]]:
+    entries: list[tuple[str, str]] = []
+    enabled = False
+    try:
+        if hosts_path.is_file():
+            txt = hosts_path.read_text(encoding="utf-8", errors="ignore")
+            inside = False
+            for raw in txt.splitlines():
+                s = raw.strip()
+                if s == start_marker:
+                    inside = True
+                    enabled = True
+                    continue
+                if s == end_marker:
+                    inside = False
+                    continue
+                if inside and s and not s.startswith("#"):
+                    parts = s.split()
+                    if len(parts) >= 2:
+                        entries.append((parts[0], parts[1].lower()))
+    except OSError:
+        pass
+    return enabled, entries
+
+
+def _write_hosts_block(hosts_path: Path, start_marker: str, end_marker: str, block_lines: list[str]) -> tuple[bool, str]:
+    try:
+        existing = hosts_path.read_text(encoding="utf-8", errors="ignore") if hosts_path.is_file() else ""
+        cleaned = _strip_hosts_block(existing, start_marker, end_marker)
+        sep = "\n" if cleaned else ""
+        new_text = cleaned + sep + "\n".join(block_lines) + "\n"
+        hosts_path.parent.mkdir(parents=True, exist_ok=True)
+        hosts_path.write_text(new_text, encoding="utf-8")
+        return True, ""
+    except PermissionError:
+        return False, "Нужны права Администратора для записи в файл hosts"
+    except OSError as e:
+        return False, f"Ошибка записи hosts: {e}"
+
+
+def _remove_hosts_block(hosts_path: Path, start_marker: str, end_marker: str) -> tuple[bool, str]:
+    try:
+        if hosts_path.is_file():
+            existing = hosts_path.read_text(encoding="utf-8", errors="ignore")
+            cleaned = _strip_hosts_block(existing, start_marker, end_marker)
+            if cleaned != existing:
+                hosts_path.write_text(cleaned, encoding="utf-8")
+        return True, ""
+    except PermissionError:
+        return False, "Нужны права Администратора для изменения файла hosts"
+    except OSError as e:
+        return False, f"Ошибка очистки hosts: {e}"
 
 
 def _flush_dns_cache() -> None:
@@ -3401,32 +3461,14 @@ def get_discord_hosts_status(hosts_path: Optional[Path] = None) -> dict:
     youtube_ips: list[str] = []
     yt_set = set(YOUTUBE_HOSTS_DOMAINS)
     ds_set = set(DISCORD_HOSTS_DOMAINS)
-    enabled = False
-    try:
-        if hp.is_file():
-            txt = hp.read_text(encoding="utf-8", errors="ignore")
-            inside = False
-            for raw in txt.splitlines():
-                s = raw.strip()
-                if s == DISCORD_HOSTS_START:
-                    inside = True
-                    enabled = True
-                    continue
-                if s == DISCORD_HOSTS_END:
-                    inside = False
-                    continue
-                if inside and s and not s.startswith("#"):
-                    parts = s.split()
-                    if len(parts) >= 2:
-                        ip, dom = parts[0], parts[1].lower()
-                        if ip not in ips:
-                            ips.append(ip)
-                        if dom in yt_set and ip not in youtube_ips:
-                            youtube_ips.append(ip)
-                        elif dom in ds_set and ip not in discord_ips:
-                            discord_ips.append(ip)
-    except OSError:
-        pass
+    enabled, entries = _read_hosts_block_entries(hp, DISCORD_HOSTS_START, DISCORD_HOSTS_END)
+    for ip, dom in entries:
+        if ip not in ips:
+            ips.append(ip)
+        if dom in yt_set and ip not in youtube_ips:
+            youtube_ips.append(ip)
+        elif dom in ds_set and ip not in discord_ips:
+            discord_ips.append(ip)
     return {
         "enabled": enabled,
         "ips": ips,
@@ -3451,17 +3493,9 @@ def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path]
             block_lines.append(f"{ip} {dom}")
     block_lines.append(DISCORD_HOSTS_END)
 
-    try:
-        existing = hp.read_text(encoding="utf-8", errors="ignore") if hp.is_file() else ""
-        cleaned = _strip_discord_hosts_block(existing)
-        sep = "\n" if cleaned else ""
-        new_text = cleaned + sep + "\n".join(block_lines) + "\n"
-        hp.parent.mkdir(parents=True, exist_ok=True)
-        hp.write_text(new_text, encoding="utf-8")
-    except PermissionError:
-        return False, "Нужны права Администратора для записи в файл hosts"
-    except OSError as e:
-        return False, f"Ошибка записи hosts: {e}"
+    ok, err = _write_hosts_block(hp, DISCORD_HOSTS_START, DISCORD_HOSTS_END, block_lines)
+    if not ok:
+        return False, err
 
     _flush_dns_cache()
     return True, f"Фикс картинок включён через hosts (Discord: {', '.join(ds_ips)}; YouTube: {', '.join(yt_ips)})"
@@ -3469,17 +3503,547 @@ def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path]
 
 def disable_discord_hosts_fix(hosts_path: Optional[Path] = None) -> tuple[bool, str]:
     hp = hosts_path or get_system_hosts_path()
-    try:
-        if hp.is_file():
-            existing = hp.read_text(encoding="utf-8", errors="ignore")
-            cleaned = _strip_discord_hosts_block(existing)
-            if cleaned != existing:
-                hp.write_text(cleaned, encoding="utf-8")
-    except PermissionError:
-        return False, "Нужны права Администратора для изменения файла hosts"
-    except OSError as e:
-        return False, f"Ошибка очистки hosts: {e}"
+    ok, err = _remove_hosts_block(hp, DISCORD_HOSTS_START, DISCORD_HOSTS_END)
+    if not ok:
+        return False, err
 
     _flush_dns_cache()
     return True, "Фикс картинок Discord и YouTube отключён, записи из hosts удалены"
+
+
+DBD_HOSTS_START = "# >>> Unfit-Zapret Dead by Daylight Fix >>>"
+DBD_HOSTS_END = "# <<< Unfit-Zapret Dead by Daylight Fix <<<"
+DBD_CLOUDFRONT_DOMAINS = (
+    "deadbydaylight.com",
+    "account.bhvr.com",
+    "cdn.live.bhvrdbd.com",
+    "cdn.deadbydaylight.com",
+)
+DBD_CLOUDFLARE_DOMAINS = (
+    "bhvr.com",
+    "easyanticheat.net",
+    "easy.ac",
+)
+DBD_CLOUDFRONT_CANDIDATE_IPS = (
+    "3.167.2.113",
+    "3.167.2.94",
+    "13.32.28.24",
+    "52.84.50.9",
+    "18.165.61.50",
+)
+DBD_CLOUDFLARE_CANDIDATE_IPS = (
+    "162.159.134.42",
+    "172.64.155.141",
+    "104.18.2.180",
+    "104.18.16.241",
+    "162.159.138.232",
+)
+
+
+def _probe_domain_cdn_ips(
+    candidates: tuple[str, ...],
+    sni_host: str,
+    timeout: float = 2.0,
+    max_ips: int = 2,
+) -> list[str]:
+    pool_ips: list[str] = []
+    try:
+        for info in socket.getaddrinfo(sni_host, 443, socket.AF_INET, socket.SOCK_STREAM):
+            ip = info[4][0]
+            if ip not in pool_ips:
+                pool_ips.append(ip)
+    except OSError:
+        pass
+    for ip in candidates:
+        if ip not in pool_ips:
+            pool_ips.append(ip)
+
+    ctx = ssl.create_default_context()
+
+    def _probe_tls(ip: str) -> Optional[tuple[float, str]]:
+        started = time.monotonic()
+        try:
+            with socket.create_connection((ip, 443), timeout=timeout) as sock:
+                sock.settimeout(timeout)
+                with ctx.wrap_socket(sock, server_hostname=sni_host):
+                    return (time.monotonic() - started, ip)
+        except Exception:
+            return None
+
+    hits: list[tuple[float, str]] = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(pool_ips)))) as pool:
+        futs = [pool.submit(_probe_tls, ip) for ip in pool_ips[:8]]
+        for fut in as_completed(futs):
+            res = fut.result()
+            if res is not None:
+                hits.append(res)
+    hits.sort(key=lambda item: item[0])
+    chosen = [ip for _, ip in hits[:max_ips]]
+    return chosen if chosen else list(candidates[:max_ips])
+
+
+def probe_dbd_hosts_ips(timeout: float = 2.0) -> tuple[list[str], list[str]]:
+    cf_front = _probe_domain_cdn_ips(DBD_CLOUDFRONT_CANDIDATE_IPS, "deadbydaylight.com", timeout=timeout, max_ips=2)
+    cf_edge = _probe_domain_cdn_ips(DBD_CLOUDFLARE_CANDIDATE_IPS, "bhvr.com", timeout=timeout, max_ips=1)
+    return cf_front, cf_edge
+
+
+def get_dbd_hosts_status(hosts_path: Optional[Path] = None) -> dict:
+    hp = hosts_path or get_system_hosts_path()
+    cf_front_set = set(DBD_CLOUDFRONT_DOMAINS)
+    cf_edge_set = set(DBD_CLOUDFLARE_DOMAINS)
+    cloudfront_ips: list[str] = []
+    cloudflare_ips: list[str] = []
+    enabled, entries = _read_hosts_block_entries(hp, DBD_HOSTS_START, DBD_HOSTS_END)
+    for ip, dom in entries:
+        if dom in cf_front_set and ip not in cloudfront_ips:
+            cloudfront_ips.append(ip)
+        elif dom in cf_edge_set and ip not in cloudflare_ips:
+            cloudflare_ips.append(ip)
+    return {
+        "enabled": enabled,
+        "cloudfront_ips": cloudfront_ips,
+        "cloudflare_ips": cloudflare_ips,
+        "path": str(hp),
+    }
+
+
+def enable_dbd_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path] = None) -> tuple[bool, str]:
+    hp = hosts_path or get_system_hosts_path()
+    if auto_probe:
+        front_ips, edge_ips = probe_dbd_hosts_ips()
+    else:
+        front_ips = list(DBD_CLOUDFRONT_CANDIDATE_IPS[:2])
+        edge_ips = list(DBD_CLOUDFLARE_CANDIDATE_IPS[:1])
+
+    block_lines = [DBD_HOSTS_START]
+    for ip in front_ips:
+        for dom in DBD_CLOUDFRONT_DOMAINS:
+            block_lines.append(f"{ip} {dom}")
+    for ip in edge_ips:
+        for dom in DBD_CLOUDFLARE_DOMAINS:
+            block_lines.append(f"{ip} {dom}")
+    block_lines.append(DBD_HOSTS_END)
+
+    ok, err = _write_hosts_block(hp, DBD_HOSTS_START, DBD_HOSTS_END, block_lines)
+    if not ok:
+        return False, err
+
+    _flush_dns_cache()
+    return True, f"Фикс DbD (Auth/CDN hosts) включён (CloudFront: {', '.join(front_ips)}; Cloudflare: {', '.join(edge_ips)})"
+
+
+def disable_dbd_hosts_fix(hosts_path: Optional[Path] = None) -> tuple[bool, str]:
+    hp = hosts_path or get_system_hosts_path()
+    ok, err = _remove_hosts_block(hp, DBD_HOSTS_START, DBD_HOSTS_END)
+    if not ok:
+        return False, err
+
+    _flush_dns_cache()
+    return True, "Фикс DbD (hosts) отключён, записи из hosts удалены"
+
+
+DBD_DIAG_ENDPOINTS = (
+    ("Auth / Web", "deadbydaylight.com", "https://deadbydaylight.com"),
+    ("BHVR Account", "account.bhvr.com", "https://account.bhvr.com"),
+    ("BHVR Site", "bhvr.com", "https://bhvr.com"),
+    ("DbD Backend", "brill.live.bhvrdbd.com", "https://brill.live.bhvrdbd.com"),
+    ("DbD Steam API", "steam.live.bhvrdbd.com", "https://steam.live.bhvrdbd.com"),
+    ("DbD CDN", "cdn.live.bhvrdbd.com", "https://cdn.live.bhvrdbd.com"),
+    ("EasyAntiCheat", "modules-cdn.eac-prod.on.epicgames.com", "https://modules-cdn.eac-prod.on.epicgames.com"),
+    ("GameLift EU", "gamelift.eu-central-1.amazonaws.com", "https://gamelift.eu-central-1.amazonaws.com"),
+)
+
+
+def diagnose_dbd_connectivity(timeout: int = 4) -> dict:
+    checks: list[dict] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(DBD_DIAG_ENDPOINTS))) as pool:
+        futs = {pool.submit(check_url, url, timeout): (label, host) for label, host, url in DBD_DIAG_ENDPOINTS}
+        for fut in as_completed(futs):
+            label, host = futs[fut]
+            try:
+                ok, info = fut.result()
+            except Exception as e:
+                ok, info = False, str(e)
+            checks.append({"label": label, "host": host, "ok": ok, "info": info})
+    order = {host: idx for idx, (_, host, _) in enumerate(DBD_DIAG_ENDPOINTS)}
+    checks.sort(key=lambda item: order.get(item["host"], 99))
+
+    cdn_blocked = [c for c in checks if c["host"] in ("deadbydaylight.com", "account.bhvr.com", "bhvr.com", "cdn.live.bhvrdbd.com") and not c["ok"]]
+    match_blocked = [c for c in checks if c["host"] in ("brill.live.bhvrdbd.com", "steam.live.bhvrdbd.com", "gamelift.eu-central-1.amazonaws.com") and not c["ok"]]
+    ok_count = sum(1 for c in checks if c["ok"])
+
+    if not cdn_blocked and not match_blocked:
+        verdict = (
+            "Все узлы DbD, BHVR, EAC и AWS GameLift отвечают. Домены DbD/EAC добавлены в list-exclude.txt, "
+            "поэтому Zapret не мешает авторизации и загрузке матчей."
+        )
+    elif cdn_blocked and not match_blocked:
+        verdict = (
+            "Провайдер блокирует/ограничивает CDN/Auth-узлы DbD. Попробуйте включить «Фикс DbD (hosts CDN/Auth)» "
+            "или выберите другую стратегию DPI."
+        )
+    elif match_blocked:
+        verdict = (
+            "Заблокированы прямые AWS/GameLift IP игровых серверов провайдером (жёсткий IP-бан). "
+            "DPI-обход (winws2) и hosts не меняют маршрут к IP игровых серверов - для таких матчей нужен VPN/WARP "
+            "(например Unfit VPN VLESS)."
+        )
+    else:
+        verdict = "Частичный доступ к серверам DbD."
+
+    return {
+        "checks": checks,
+        "ok_count": ok_count,
+        "total": len(checks),
+        "cdn_blocked": bool(cdn_blocked),
+        "match_blocked": bool(match_blocked),
+        "verdict": verdict,
+    }
+
+
+def _ps_single_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def get_defender_exclusion_targets() -> dict:
+    paths: list[str] = []
+    for candidate in (WORK_DIR, BIN_DIR, get_real_executable().parent):
+        try:
+            s = str(candidate.resolve())
+        except Exception:
+            s = str(candidate)
+        if s and s not in paths:
+            paths.append(s)
+    procs = ["Unfit-Zapret.exe", "winws2.exe", "winws.exe"]
+    return {"paths": paths, "processes": procs}
+
+
+def get_defender_exclusion_status() -> dict:
+    if not IS_WINDOWS:
+        return {"supported": False, "ok": False, "excluded": False, "missing_paths": [], "error": "Только для Windows"}
+    targets = get_defender_exclusion_targets()
+    ps = (
+        "$st = $null; $pref = $null\n"
+        "try { $st = Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled,IsTamperProtected } catch {}\n"
+        "try { $pref = Get-MpPreference | Select-Object ExclusionPath,ExclusionProcess } catch {}\n"
+        "@{ status = $st; pref = $pref } | ConvertTo-Json -Compress -Depth 4"
+    )
+    rc, out, err = _run_powershell(ps, timeout=12)
+    if rc != 0 or not out:
+        return {
+            "supported": True,
+            "ok": False,
+            "excluded": False,
+            "need_admin": not is_admin(),
+            "missing_paths": targets["paths"],
+            "error": err or "Защитник Windows недоступен или отключён другим антивирусом",
+        }
+    try:
+        data = json.loads(out)
+    except Exception:
+        return {
+            "supported": True,
+            "ok": False,
+            "excluded": False,
+            "need_admin": not is_admin(),
+            "missing_paths": targets["paths"],
+            "error": "Не удалось прочитать настройки Защитника Windows",
+        }
+    st = data.get("status") or {}
+    pref = data.get("pref") or {}
+    raw_paths = pref.get("ExclusionPath") or []
+    if isinstance(raw_paths, str):
+        raw_paths = [raw_paths]
+    raw_procs = pref.get("ExclusionProcess") or []
+    if isinstance(raw_procs, str):
+        raw_procs = [raw_procs]
+
+    admin_locked = any("administrator" in str(x).lower() or "администратор" in str(x).lower() for x in raw_paths)
+    norm_existing = {str(p).rstrip("\\/").lower() for p in raw_paths if p}
+    missing = [p for p in targets["paths"] if p.rstrip("\\/").lower() not in norm_existing]
+    excluded = (not admin_locked) and len(missing) == 0
+    return {
+        "supported": True,
+        "ok": True,
+        "excluded": excluded,
+        "need_admin": admin_locked,
+        "missing_paths": missing,
+        "rt_enabled": bool(st.get("RealTimeProtectionEnabled", False)),
+        "av_enabled": bool(st.get("AntivirusEnabled", False)),
+        "tamper": bool(st.get("IsTamperProtected", False)),
+        "error": "",
+    }
+
+
+def add_defender_exclusions() -> tuple[bool, str]:
+    if not IS_WINDOWS:
+        return False, "Исключения Защитника Windows доступны только на Windows"
+    if not is_admin():
+        return False, "Требуются права Администратора для добавления исключений в Защитник Windows"
+
+    targets = get_defender_exclusion_targets()
+    path_arr = "@(" + ", ".join(_ps_single_quote(p) for p in targets["paths"]) + ")"
+    proc_arr = "@(" + ", ".join(_ps_single_quote(p) for p in targets["processes"]) + ")"
+    ps = (
+        f"Add-MpPreference -ExclusionPath {path_arr}\n"
+        f"Add-MpPreference -ExclusionProcess {proc_arr}\n"
+        "Write-Output 'OK'"
+    )
+    rc, out, err = _run_powershell(ps, timeout=20)
+    if rc != 0:
+        detail = err or out or "неизвестная ошибка"
+        return False, (
+            f"Не удалось автоматически добавить в исключения Защитника Windows: {detail}\n\n"
+            "Возможно активен сторонний антивирус или политика безопасности. "
+            "Нажмите «Открыть Защитника» и добавьте папку вручную."
+        )
+
+    verify = get_defender_exclusion_status()
+    if verify.get("ok") and not verify.get("need_admin") and not verify.get("excluded"):
+        missing = ", ".join(verify.get("missing_paths") or [])
+        return False, (
+            f"Команда выполнена, но Защитник не подтвердил исключение ({missing}). "
+            "Проверьте настройки вручную через «Открыть Защитника»."
+        )
+    return True, (
+        "Папка программы и движок добавлены в исключения Защитника Windows:\n"
+        + "\n".join(targets["paths"])
+        + "\nПроцессы: "
+        + ", ".join(targets["processes"])
+    )
+
+
+FALLBACK_BLOB_FILES = (
+    "ACTIVE_DISCORD_UDP.bin",
+    "ACTIVE_GAME_UDP.bin",
+    "quic_initial_4pda_to.bin",
+    "quic_initial_5ka_ru.bin",
+    "quic_initial_lemana_pro.bin",
+    "quic_initial_rutube_ru.bin",
+    "quic_initial_steam_chat_com.bin",
+    "quic_initial_steamcommunity_com.bin",
+    "quic_initial_steamstatic_com.bin",
+    "quic_initial_tencent_com.bin",
+    "quic_initial_www_google_com.bin",
+    "quic_initial_www_google_com_2.bin",
+    "quic_initial_www_google_com_3.bin",
+    "stun.bin",
+    "stun2.bin",
+    "tls_clienthello_4pda_to.bin",
+    "tls_clienthello_5ka_ru.bin",
+    "tls_clienthello_awswaf_com.bin",
+    "tls_clienthello_max_ru.bin",
+    "tls_clienthello_sochi_park.bin",
+    "tls_clienthello_steam_chat_com.bin",
+    "tls_clienthello_steamstatic_com.bin",
+    "tls_clienthello_teamspeak_com.bin",
+    "tls_clienthello_www_google_com.bin",
+    "tls_clienthello_www_google_com_2.bin",
+    "tls_clienthello_www_google_com_3.bin",
+    "tls_clienthello_www_sferum_ru.bin",
+)
+
+REQUIRED_LUA_FILES = (
+    "blobs.lua",
+    "quic-upgrade.lua",
+    "unfit-protocols.lua",
+    "wssize-compensate.lua",
+    "wssize-retry.lua",
+    "zapret-antidpi.lua",
+    "zapret-auto.lua",
+    "zapret-lib.lua",
+    "zapret-obfs.lua",
+)
+
+
+def get_required_blob_files() -> list[str]:
+    blobs_path = LUA_DIR / "blobs.lua"
+    if blobs_path.is_file():
+        try:
+            txt = blobs_path.read_text(encoding="utf-8", errors="ignore")
+            parsed = re.findall(r'=\s*"([^"]+\.bin)"', txt)
+            if parsed:
+                seen: list[str] = []
+                for name in parsed:
+                    if name not in seen:
+                        seen.append(name)
+                return seen
+        except OSError:
+            pass
+    return list(FALLBACK_BLOB_FILES)
+
+
+def get_integrity_manifest() -> list[tuple[str, Path, bool]]:
+    manifest: list[tuple[str, Path, bool]] = []
+    if IS_WINDOWS:
+        drv = "WinDivert32.sys" if (BIN_DIR / "WinDivert32.sys").exists() and not (BIN_DIR / "WinDivert64.sys").exists() and platform.machine().lower() not in ("amd64", "x86_64", "arm64") else "WinDivert64.sys"
+        for fname in ("winws2.exe", "winws.exe", "WinDivert.dll", drv, "cygwin1.dll"):
+            manifest.append((f"bin/{fname}", BIN_DIR / fname, False))
+    else:
+        eng = get_engine_binary()
+        manifest.append((f"bin/{eng.name}", eng, False))
+        legacy_linux = get_engine_binary(use_v2=False)
+        if legacy_linux != eng:
+            manifest.append((f"bin/{legacy_linux.name}", legacy_linux, False))
+
+    for blob in get_required_blob_files():
+        manifest.append((f"bin/{blob}", BIN_DIR / blob, False))
+    for lua_name in REQUIRED_LUA_FILES:
+        manifest.append((f"lua/{lua_name}", LUA_DIR / lua_name, False))
+    for list_name in REQUIRED_LIST_FILES:
+        allow_empty = list_name.endswith("-user.txt")
+        manifest.append((f"lists/{list_name}", LISTS_DIR / list_name, allow_empty))
+    manifest.append(("app_icon.ico", WORK_DIR / "app_icon.ico", False))
+    return manifest
+
+
+def _is_valid_asset_file(path: Path, allow_empty: bool = False) -> tuple[bool, str]:
+    if not path.is_file():
+        return False, "missing"
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return False, "corrupted"
+    if size == 0 and not allow_empty:
+        return False, "corrupted"
+    if path.suffix.lower() in (".exe", ".dll", ".sys"):
+        try:
+            with open(path, "rb") as f:
+                if f.read(2) != b"MZ":
+                    return False, "corrupted"
+        except OSError:
+            return False, "corrupted"
+    return True, "ok"
+
+
+def check_files_integrity() -> dict:
+    manifest = get_integrity_manifest()
+    missing: list[str] = []
+    corrupted: list[str] = []
+    present = 0
+    for rel, full_path, allow_empty in manifest:
+        ok, status = _is_valid_asset_file(full_path, allow_empty=allow_empty)
+        if ok:
+            present += 1
+        elif status == "missing":
+            missing.append(rel)
+        else:
+            corrupted.append(rel)
+    return {
+        "ok": (len(missing) == 0 and len(corrupted) == 0),
+        "total": len(manifest),
+        "present": present,
+        "missing": missing,
+        "corrupted": corrupted,
+    }
+
+
+def _validate_repaired_asset(path: Path, expected_len: int) -> tuple[bool, str]:
+    ok, status = _is_valid_asset_file(path, allow_empty=False)
+    if not ok:
+        path.unlink(missing_ok=True)
+        return False, f"Файл повреждён ({status})"
+    if expected_len > 0 and path.stat().st_size < expected_len:
+        path.unlink(missing_ok=True)
+        return False, "Файл скачан не полностью"
+    return True, ""
+
+
+def repair_missing_files(
+    progress_cb: Optional[Callable[[int, int, str], None]] = None,
+) -> tuple[bool, str, dict]:
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+    BIN_DIR.mkdir(parents=True, exist_ok=True)
+    LUA_DIR.mkdir(parents=True, exist_ok=True)
+    LISTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    before = check_files_integrity()
+    to_fix = before["missing"] + before["corrupted"]
+    if not to_fix:
+        return True, f"Все файлы целы ({before['present']}/{before['total']}). Повреждений не найдено.", before
+
+    manifest_map = {rel: (full_path, allow_empty) for rel, full_path, allow_empty in get_integrity_manifest()}
+    need_stop = any(rel.startswith("bin/") and rel.endswith((".exe", ".dll", ".sys")) for rel in to_fix)
+    if need_stop and is_winws_running():
+        kill_winws(timeout=2.0)
+        cleanup_windivert()
+
+    emb_zip = get_embedded_assets_zip()
+    zf: Optional[zipfile.ZipFile] = None
+    if emb_zip is not None and emb_zip.is_file():
+        try:
+            zf = zipfile.ZipFile(emb_zip, "r")
+        except Exception:
+            zf = None
+
+    restored: list[str] = []
+    failed: list[str] = []
+    raw_base = f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/main/"
+
+    try:
+        total = len(to_fix)
+        for idx, rel in enumerate(to_fix, 1):
+            dst, _ = manifest_map[rel]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if progress_cb:
+                progress_cb(idx, total, f"Восстановление {rel} ({idx}/{total})...")
+            done_one = False
+            if zf is not None:
+                try:
+                    data = zf.read(rel)
+                    if data:
+                        dst.write_bytes(data)
+                        ok_val, _ = _is_valid_asset_file(dst, allow_empty=False)
+                        if ok_val:
+                            done_one = True
+                except Exception:
+                    done_one = False
+            if not done_one:
+                tmp_dst = dst.with_name(dst.name + ".repair.tmp")
+                tmp_dst.unlink(missing_ok=True)
+                ok_dl, _ = _download_with_fallback(
+                    raw_base + rel,
+                    tmp_dst,
+                    None,
+                    None,
+                    _validate_repaired_asset,
+                )
+                if ok_dl and tmp_dst.is_file():
+                    try:
+                        tmp_dst.replace(dst)
+                        done_one = True
+                    except OSError:
+                        try:
+                            shutil.copy2(tmp_dst, dst)
+                            tmp_dst.unlink(missing_ok=True)
+                            done_one = True
+                        except OSError:
+                            pass
+                tmp_dst.unlink(missing_ok=True)
+            if done_one:
+                if IS_LINUX and rel.startswith("bin/") and ("nfqws" in dst.name):
+                    try:
+                        os.chmod(dst, 0o755)
+                    except OSError:
+                        pass
+                restored.append(rel)
+            else:
+                failed.append(rel)
+    finally:
+        if zf is not None:
+            try:
+                zf.close()
+            except Exception:
+                pass
+
+    after = check_files_integrity()
+    if failed:
+        return (
+            False,
+            f"Восстановлено: {len(restored)}, не удалось восстановить: {len(failed)} ({', '.join(failed[:5])}). "
+            "Если файлы удаляет антивирус, сначала добавьте папку в исключения Защитника.",
+            after,
+        )
+    return True, f"Восстановлено файлов: {len(restored)}. Целостность: {after['present']}/{after['total']} OK.", after
 
