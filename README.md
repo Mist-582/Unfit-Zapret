@@ -2,10 +2,10 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.4.5)
+## Возможности (v2.4.6)
 - **Ядро zapret2 + свои Lua-протоколы + Flowseal 2.0.0:** переход на `winws2.exe` / `nfqws2`, 8 наших кастомных протоколов `[Unfit v2-1..8]` на базе `lua/unfit-protocols.lua` (Phantom QUIC Draft-29, Double QUIC v2+D29, Syndata, Ghost MD5) в начале списка + 15 стратегий Flowseal 2.0 (`ALT9 Hostfakesplit Ozon`, `ALT6`, `ALT8`, `ALT14`, `Fake TLS Auto ALT4`, `ALT11`, `ALT13`, `EXP`, ...), режим **YouTube WS** (`wssize-compensate.lua`, `wssize-retry.lua`) и `quic-upgrade.lua` (QUIC v2)
-- **Антивирус и целостность файлов:** кнопка в один клик **«Добавить в исключения Защитника»** (`Add-MpPreference` для папки программы, `bin/` и `winws2.exe`/`winws.exe`) + проверка целостности 53 ключевых компонентов (движки, WinDivert, `.bin`-шаблоны, Lua, списки) и их автоматическое восстановление с GitHub или встроенного пакета, если антивирус удалил файлы
-- **Фикс Dead by Daylight + Epic Games / Fortnite:** домены `deadbydaylight.com`, `bhvr.com`, `bhvrdbd.com`, `bhvronline.com` и EAC вынесены в `list-exclude.txt` (и `GAME_KEYWORDS` расширен для DbD/Fortnite/BattlEye), плюс на вкладке «Исключения» доступны диагностика серверов DbD (`BHVR Auth`, `CDN`, `EAC`, `AWS GameLift`) и hosts-фикс подбора рабочих CloudFront/Cloudflare IP
+- **Антивирус и целостность файлов:** первая карточка функций на Главной — переключатель в 1 клик **«Добавить в исключения» / «Убрать из исключений»** для Защитника Windows (`Add-MpPreference` / `Remove-MpPreference`) + проверка целостности 53 ключевых компонентов (движки, WinDivert, `.bin`-шаблоны, Lua, списки) и их автоматическое восстановление с GitHub или встроенного пакета
+- **Фикс Dead by Daylight + Epic Games / Fortnite:** домены `deadbydaylight.com`, `bhvr.com`, `bhvrdbd.com`, `bhvronline.com` и EAC вынесены в `list-exclude.txt` (и `GAME_KEYWORDS` расширен для DbD/Fortnite/BattlEye), плюс на **Главной** добавлена панель Dead by Daylight (`Проверить DbD` и переключатель `Включить DbD hosts`)
 - **Фикс картинок Discord и превью YouTube (`hosts`):** встроенный переключатель в один клик на главной вкладке подбирает доступные IP для превью YouTube (`i.ytimg.com`, `i9.ytimg.com`, `s.ytimg.com`) и медиа Discord (`media.discordapp.net`, `images-ext-*.discordapp.net`) и прописывает их в `hosts`; Авто-Тюнинг также тестирует `DS Media` через рабочий Cloudflare IP, даже если фикс `hosts` ещё выключен
 - **Epic Games / Fortnite в исключениях:** все домены Epic Games, Fortnite, Unreal Engine, EasyAntiCheat, Rocket League и Fall Guys вынесены в `list-exclude.txt`, чтобы онлайн-матчи (включая загрузку катки в Fortnite) грузились без сбоев
 - **Исправлена проверка Telegram и Авто-Тюнинга:** на главной Telegram проверяется живым прокси-зондом `tg_proxy.probe_proxy()` (когда запущен локальный WS-Мост), а в Авто-Тюнинге вместо `t.me` проверяется **DS CDN** (`cdn.discordapp.com`), исключая ложные срабатывания
@@ -47,7 +47,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.5.0 --product-version=2.4.5.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.4.6.0 --product-version=2.4.6.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 
