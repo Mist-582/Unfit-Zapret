@@ -1387,6 +1387,43 @@ class MainWindow(QMainWindow):
 
         lay.addLayout(mid_row)
 
+        sec_card = QFrame(objectName="Card")
+        sec_lay = QVBoxLayout(sec_card)
+        sec_lay.setContentsMargins(18, 14, 18, 14)
+        sec_lay.setSpacing(8)
+        sec_top = QHBoxLayout()
+        sec_top.setSpacing(10)
+        sec_lbl = QLabel("Антивирус и целостность файлов", objectName="SectionTitle")
+        sec_lbl.setWordWrap(True)
+        sec_top.addWidget(sec_lbl, 1)
+        self.dash_integrity_status = QLabel("● Проверка...")
+        self.dash_integrity_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+        sec_top.addWidget(self.dash_integrity_status)
+        sec_lay.addLayout(sec_top)
+
+        sec_sub = QLabel(
+            "Защищает папку и WinDivert/winws2 от удаления Защитником Windows и восстанавливает недостающие файлы",
+            objectName="Muted",
+        )
+        sec_sub.setWordWrap(True)
+        sec_lay.addWidget(sec_sub)
+
+        sec_btns = QHBoxLayout()
+        sec_btns.setSpacing(6)
+        if core.IS_WINDOWS:
+            self.btn_dash_defender_add = QPushButton("Добавить в исключения", objectName="AccentBtn")
+            self.btn_dash_defender_add.clicked.connect(self._on_toggle_defender_exclusions)
+            sec_btns.addWidget(self.btn_dash_defender_add)
+        self.btn_dash_check_integrity = QPushButton("Проверить целостность", objectName="SecondaryBtn")
+        self.btn_dash_check_integrity.clicked.connect(self._on_check_integrity)
+        self.btn_dash_repair_files = QPushButton("Восстановить файлы", objectName="SecondaryBtn")
+        self.btn_dash_repair_files.clicked.connect(self._on_repair_files)
+        sec_btns.addWidget(self.btn_dash_check_integrity)
+        sec_btns.addWidget(self.btn_dash_repair_files)
+        sec_btns.addStretch(1)
+        sec_lay.addLayout(sec_btns)
+        lay.addWidget(sec_card)
+
         tg_card = QFrame(objectName="Card")
         tg_lay = QVBoxLayout(tg_card)
         tg_lay.setContentsMargins(18, 14, 18, 14)
@@ -1496,42 +1533,39 @@ class MainWindow(QMainWindow):
         ds_hosts_lay.addLayout(ds_hosts_btns)
         lay.addWidget(ds_hosts_card)
 
-        sec_card = QFrame(objectName="Card")
-        sec_lay = QVBoxLayout(sec_card)
-        sec_lay.setContentsMargins(18, 14, 18, 14)
-        sec_lay.setSpacing(8)
-        sec_top = QHBoxLayout()
-        sec_top.setSpacing(10)
-        sec_lbl = QLabel("Антивирус и целостность файлов", objectName="SectionTitle")
-        sec_lbl.setWordWrap(True)
-        sec_top.addWidget(sec_lbl, 1)
-        self.dash_integrity_status = QLabel("● Проверка...")
-        self.dash_integrity_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
-        sec_top.addWidget(self.dash_integrity_status)
-        sec_lay.addLayout(sec_top)
+        dbd_card = QFrame(objectName="Card")
+        dbd_lay = QVBoxLayout(dbd_card)
+        dbd_lay.setContentsMargins(18, 14, 18, 14)
+        dbd_lay.setSpacing(8)
+        dbd_top = QHBoxLayout()
+        dbd_top.setSpacing(10)
+        dbd_lbl = QLabel("Dead by Daylight • Исключения и hosts-фикс", objectName="SectionTitle")
+        dbd_lbl.setWordWrap(True)
+        dbd_top.addWidget(dbd_lbl, 1)
+        self.dbd_hosts_status_lbl = QLabel("● Загрузка...")
+        self.dbd_hosts_status_lbl.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+        dbd_top.addWidget(self.dbd_hosts_status_lbl)
+        dbd_lay.addLayout(dbd_top)
 
-        sec_sub = QLabel(
-            "Защищает папку и WinDivert/winws2 от удаления Защитником Windows и восстанавливает недостающие файлы",
+        dbd_sub = QLabel(
+            "Домены DbD/BHVR и EAC добавлены в list-exclude.txt, чтобы Zapret не ломал авторизацию и лобби. "
+            "При блокировке CDN/CloudFront провайдером включите DbD hosts или запустите проверку серверов.",
             objectName="Muted",
         )
-        sec_sub.setWordWrap(True)
-        sec_lay.addWidget(sec_sub)
+        dbd_sub.setWordWrap(True)
+        dbd_lay.addWidget(dbd_sub)
 
-        sec_btns = QHBoxLayout()
-        sec_btns.setSpacing(6)
-        if core.IS_WINDOWS:
-            self.btn_dash_defender_add = QPushButton("Добавить в исключения", objectName="AccentBtn")
-            self.btn_dash_defender_add.clicked.connect(self._on_add_defender_exclusions)
-            sec_btns.addWidget(self.btn_dash_defender_add)
-        self.btn_dash_check_integrity = QPushButton("Проверить целостность", objectName="SecondaryBtn")
-        self.btn_dash_check_integrity.clicked.connect(self._on_check_integrity)
-        self.btn_dash_repair_files = QPushButton("Восстановить файлы", objectName="SecondaryBtn")
-        self.btn_dash_repair_files.clicked.connect(self._on_repair_files)
-        sec_btns.addWidget(self.btn_dash_check_integrity)
-        sec_btns.addWidget(self.btn_dash_repair_files)
-        sec_btns.addStretch(1)
-        sec_lay.addLayout(sec_btns)
-        lay.addWidget(sec_card)
+        dbd_btns = QHBoxLayout()
+        dbd_btns.setSpacing(6)
+        self.btn_dbd_hosts_toggle = QPushButton("Включить DbD hosts", objectName="AccentBtn")
+        self.btn_dbd_hosts_toggle.clicked.connect(self._on_toggle_dbd_hosts)
+        self.btn_dbd_diag = QPushButton("Проверить DbD", objectName="SecondaryBtn")
+        self.btn_dbd_diag.clicked.connect(self._on_diagnose_dbd)
+        dbd_btns.addWidget(self.btn_dbd_hosts_toggle)
+        dbd_btns.addWidget(self.btn_dbd_diag)
+        dbd_btns.addStretch(1)
+        dbd_lay.addLayout(dbd_btns)
+        lay.addWidget(dbd_card)
 
         test_card = QFrame(objectName="Card")
         test_lay = QVBoxLayout(test_card)
@@ -1812,38 +1846,6 @@ class MainWindow(QMainWindow):
         scan_lay.addWidget(self.btn_scan_vpn)
         lay.addWidget(scan_card)
 
-        dbd_card = QFrame(objectName="Card")
-        dbd_lay = QVBoxLayout(dbd_card)
-        dbd_lay.setContentsMargins(18, 14, 18, 14)
-        dbd_lay.setSpacing(8)
-        dbd_top = QHBoxLayout()
-        dbd_top.setSpacing(10)
-        dbd_top.addWidget(QLabel("Dead by Daylight • Исключения и hosts-фикс", objectName="SectionTitle"), 1)
-        self.dbd_hosts_status_lbl = QLabel("● Загрузка...")
-        self.dbd_hosts_status_lbl.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
-        dbd_top.addWidget(self.dbd_hosts_status_lbl)
-        dbd_lay.addLayout(dbd_top)
-
-        dbd_sub = QLabel(
-            "Домены DbD/BHVR и EAC добавлены в list-exclude.txt, чтобы Zapret не ломал авторизацию и лобби. "
-            "При блокировке CDN/CloudFront провайдером включите DbD hosts или запустите проверку серверов.",
-            objectName="Muted",
-        )
-        dbd_sub.setWordWrap(True)
-        dbd_lay.addWidget(dbd_sub)
-
-        dbd_btns = QHBoxLayout()
-        dbd_btns.setSpacing(6)
-        self.btn_dbd_hosts_toggle = QPushButton("Включить DbD hosts", objectName="AccentBtn")
-        self.btn_dbd_hosts_toggle.clicked.connect(self._on_toggle_dbd_hosts)
-        self.btn_dbd_diag = QPushButton("Проверить DbD", objectName="SecondaryBtn")
-        self.btn_dbd_diag.clicked.connect(self._on_diagnose_dbd)
-        dbd_btns.addWidget(self.btn_dbd_hosts_toggle)
-        dbd_btns.addWidget(self.btn_dbd_diag)
-        dbd_btns.addStretch(1)
-        dbd_lay.addLayout(dbd_btns)
-        lay.addWidget(dbd_card)
-
         ed_card = QFrame(objectName="Card")
         ed_lay = QVBoxLayout(ed_card)
         ed_lay.setContentsMargins(18, 14, 18, 14)
@@ -1905,8 +1907,8 @@ class MainWindow(QMainWindow):
         top.addWidget(btn_open_dir)
         if core.IS_WINDOWS:
             self.btn_logs_defender_add = QPushButton("В исключения Защитника", objectName="AccentBtn")
-            self.btn_logs_defender_add.setToolTip("Автоматически добавить папку программы, bin/ и exe-файлы в исключения Защитника Windows")
-            self.btn_logs_defender_add.clicked.connect(self._on_add_defender_exclusions)
+            self.btn_logs_defender_add.setToolTip("Автоматически добавить или убрать папку программы, bin/ и exe-файлы из исключений Защитника Windows")
+            self.btn_logs_defender_add.clicked.connect(self._on_toggle_defender_exclusions)
             top.addWidget(self.btn_logs_defender_add)
             btn_defender = QPushButton("Открыть Защитника", objectName="SecondaryBtn")
             btn_defender.setToolTip("Открыть настройки Безопасности Windows вручную")
@@ -2458,18 +2460,45 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Диагностика Dead by Daylight", report_txt)
 
     def _apply_integrity_badge(self, report: dict):
+        self._integrity_report_cache = report
         if not hasattr(self, "dash_integrity_status"):
             return
         ok = bool(report.get("ok"))
         present = int(report.get("present", 0))
         total = int(report.get("total", 0))
         bad = len(report.get("missing") or []) + len(report.get("corrupted") or [])
+        def_st = getattr(self, "_defender_status_cache", None) or {}
+        def_prefix = ""
+        if def_st.get("ok") and not def_st.get("need_admin"):
+            def_prefix = "В исключениях • " if def_st.get("excluded") else "Не в исключениях • "
         if ok:
-            self.dash_integrity_status.setText(f"● Файлы {present}/{total} OK")
+            self.dash_integrity_status.setText(f"● {def_prefix}Файлы {present}/{total} OK")
             self.dash_integrity_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
         else:
-            self.dash_integrity_status.setText(f"● Проблемных файлов: {bad} ({present}/{total})")
+            self.dash_integrity_status.setText(f"● {def_prefix}Проблемных файлов: {bad} ({present}/{total})")
             self.dash_integrity_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
+
+    def _apply_defender_ui(self, st: dict):
+        if isinstance(st, dict):
+            self._defender_status_cache = st
+        st_cur = getattr(self, "_defender_status_cache", None) or {}
+        excluded = bool(st_cur.get("excluded"))
+        for attr, add_label in (
+            ("btn_dash_defender_add", "Добавить в исключения"),
+            ("btn_logs_defender_add", "В исключения Защитника"),
+        ):
+            btn = getattr(self, attr, None)
+            if btn is None:
+                continue
+            btn.setText("Убрать из исключений" if excluded else add_label)
+            want_obj = "DangerStop" if excluded else "AccentBtn"
+            if btn.objectName() != want_obj:
+                btn.setObjectName(want_obj)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+        rep = getattr(self, "_integrity_report_cache", None)
+        if isinstance(rep, dict) and rep:
+            self._apply_integrity_badge(rep)
 
     def _set_sec_buttons_enabled(self, enabled: bool):
         for attr in (
@@ -2484,19 +2513,34 @@ class MainWindow(QMainWindow):
             if w is not None:
                 w.setEnabled(enabled)
 
-    def _on_add_defender_exclusions(self):
-        self._set_sec_buttons_enabled(False)
-        self.append_log("Добавление папки и файлов Unfit Zapret в исключения Защитника Windows...")
-        self._run_bg(core.add_defender_exclusions, self._after_add_defender_exclusions)
+    def _toggle_defender_worker(self, remove: bool) -> tuple[bool, str, dict]:
+        ok, msg = core.remove_defender_exclusions() if remove else core.add_defender_exclusions()
+        st = core.get_defender_exclusion_status()
+        if ok and st.get("ok") and not st.get("need_admin"):
+            st["excluded"] = not remove
+        elif ok:
+            st = {"ok": True, "need_admin": False, "excluded": not remove}
+        return ok, msg, st
 
-    def _after_add_defender_exclusions(self, res):
+    def _on_toggle_defender_exclusions(self):
+        cur = getattr(self, "_defender_status_cache", None) or {}
+        remove = bool(cur.get("excluded"))
+        self._set_sec_buttons_enabled(False)
+        if remove:
+            self.append_log("Удаление Unfit Zapret из исключений Защитника Windows...")
+        else:
+            self.append_log("Добавление папки и файлов Unfit Zapret в исключения Защитника Windows...")
+        self._run_bg(lambda: self._toggle_defender_worker(remove), self._after_toggle_defender_exclusions)
+
+    def _after_toggle_defender_exclusions(self, res):
         self._set_sec_buttons_enabled(True)
         ok_call, payload = res
         if not ok_call:
             self.append_log(f"Ошибка Защитника Windows: {payload}")
             QMessageBox.warning(self, "Защитник Windows", str(payload))
             return
-        ok, msg = payload
+        ok, msg, st = payload
+        self._apply_defender_ui(st)
         self.append_log(msg.replace("\n", " | "))
         if ok:
             QMessageBox.information(self, "Защитник Windows", msg)
@@ -2657,8 +2701,15 @@ class MainWindow(QMainWindow):
         self._latest_release_url = f"https://github.com/{core.GITHUB_OWNER}/{core.GITHUB_REPO}/releases"
         self._latest_asset_url = ""
         self._run_bg(core.check_files_integrity, self._on_startup_integrity_checked)
+        if core.IS_WINDOWS:
+            self._run_bg(core.get_defender_exclusion_status, self._on_startup_defender_checked)
         self._run_bg(core.fetch_github_avatar, self._on_avatar_loaded)
         self._on_check_updates(silent=True)
+
+    def _on_startup_defender_checked(self, res):
+        ok_call, st = res
+        if ok_call and isinstance(st, dict):
+            self._apply_defender_ui(st)
 
     def _on_startup_integrity_checked(self, res):
         ok_call, report = res

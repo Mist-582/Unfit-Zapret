@@ -3761,8 +3761,9 @@ def get_defender_exclusion_status() -> dict:
 
     admin_locked = any("administrator" in str(x).lower() or "администратор" in str(x).lower() for x in raw_paths)
     norm_existing = {str(p).rstrip("\\/").lower() for p in raw_paths if p}
+    work_norm = str(WORK_DIR.resolve()).rstrip("\\/").lower()
     missing = [p for p in targets["paths"] if p.rstrip("\\/").lower() not in norm_existing]
-    excluded = (not admin_locked) and len(missing) == 0
+    excluded = (not admin_locked) and (len(missing) == 0 or work_norm in norm_existing)
     return {
         "supported": True,
         "ok": True,
@@ -3776,35 +3777,44 @@ def get_defender_exclusion_status() -> dict:
     }
 
 
-def add_defender_exclusions() -> tuple[bool, str]:
+def _apply_defender_exclusions(remove: bool = False) -> tuple[bool, str]:
+    action_noun = "удаления" if remove else "добавления"
     if not IS_WINDOWS:
         return False, "Исключения Защитника Windows доступны только на Windows"
     if not is_admin():
-        return False, "Требуются права Администратора для добавления исключений в Защитник Windows"
+        return False, f"Требуются права Администратора для {action_noun} исключений Защитника Windows"
 
     targets = get_defender_exclusion_targets()
     path_arr = "@(" + ", ".join(_ps_single_quote(p) for p in targets["paths"]) + ")"
     proc_arr = "@(" + ", ".join(_ps_single_quote(p) for p in targets["processes"]) + ")"
+    cmdlet = "Remove-MpPreference" if remove else "Add-MpPreference"
     ps = (
-        f"Add-MpPreference -ExclusionPath {path_arr}\n"
-        f"Add-MpPreference -ExclusionProcess {proc_arr}\n"
+        f"{cmdlet} -ExclusionPath {path_arr}\n"
+        f"{cmdlet} -ExclusionProcess {proc_arr}\n"
         "Write-Output 'OK'"
     )
     rc, out, err = _run_powershell(ps, timeout=20)
     if rc != 0:
         detail = err or out or "неизвестная ошибка"
         return False, (
-            f"Не удалось автоматически добавить в исключения Защитника Windows: {detail}\n\n"
+            f"Не удалось выполнить {cmdlet}: {detail}\n\n"
             "Возможно активен сторонний антивирус или политика безопасности. "
-            "Нажмите «Открыть Защитника» и добавьте папку вручную."
+            "Откройте Защитник Windows и измените исключения вручную."
         )
 
     verify = get_defender_exclusion_status()
-    if verify.get("ok") and not verify.get("need_admin") and not verify.get("excluded"):
+    if not remove and verify.get("ok") and not verify.get("need_admin") and not verify.get("excluded"):
         missing = ", ".join(verify.get("missing_paths") or [])
         return False, (
             f"Команда выполнена, но Защитник не подтвердил исключение ({missing}). "
-            "Проверьте настройки вручную через «Открыть Защитника»."
+            "Проверьте настройки вручную в Защитнике Windows."
+        )
+    if remove:
+        return True, (
+            "Исключения Защитника Windows для Unfit Zapret удалены:\n"
+            + "\n".join(targets["paths"])
+            + "\nПроцессы: "
+            + ", ".join(targets["processes"])
         )
     return True, (
         "Папка программы и движок добавлены в исключения Защитника Windows:\n"
@@ -3812,6 +3822,14 @@ def add_defender_exclusions() -> tuple[bool, str]:
         + "\nПроцессы: "
         + ", ".join(targets["processes"])
     )
+
+
+def add_defender_exclusions() -> tuple[bool, str]:
+    return _apply_defender_exclusions(remove=False)
+
+
+def remove_defender_exclusions() -> tuple[bool, str]:
+    return _apply_defender_exclusions(remove=True)
 
 
 FALLBACK_BLOB_FILES = (
