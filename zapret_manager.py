@@ -613,6 +613,7 @@ class AutoTuneWorker(QObject):
             test_cfg = {
                 "fake_sni": "www.sferum.ru",
                 "udp_mode": "narrow",
+                "discord_strategy_index": 0,
                 "youtube_ws_mode": ws_mode,
                 "tg_dpi_bypass": True,
             }
@@ -681,7 +682,7 @@ class AutoTuneWorker(QObject):
                     self.step_result.emit(idx, False, False, False, note)
                     core.cleanup_windivert()
                     if core.IS_LINUX:
-                        core.setup_linux_firewall("443,19294-19344,50000-65535")
+                        core.setup_linux_firewall("443,19294-19344,50000-50100")
                     time.sleep(0.3)
                     continue
 
@@ -1134,6 +1135,9 @@ class MainWindow(QMainWindow):
         self._is_running: bool = False
         self._tray_notified_once: bool = False
         self._force_quit: bool = False
+        self._dns_watchdog_busy: bool = False
+        self._dns_user_busy: bool = False
+        self._cfg_cache: dict = {}
         self.tg_proxy = TgProxyService()
 
         self.cursors = create_demon_cursors()
@@ -1424,6 +1428,101 @@ class MainWindow(QMainWindow):
         sec_lay.addLayout(sec_btns)
         lay.addWidget(sec_card)
 
+        dns_card = QFrame(objectName="Card")
+        dns_lay = QVBoxLayout(dns_card)
+        dns_lay.setContentsMargins(18, 14, 18, 14)
+        dns_lay.setSpacing(8)
+        dns_top = QHBoxLayout()
+        dns_top.setSpacing(10)
+        dns_sec_lbl = QLabel("Умный DNS • Выбор, авто-выбор и авто-переключение", objectName="SectionTitle")
+        dns_sec_lbl.setWordWrap(True)
+        dns_top.addWidget(dns_sec_lbl, 1)
+        self.dash_dns_ai_status = QLabel("● Отключён")
+        self.dash_dns_ai_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+        dns_top.addWidget(self.dash_dns_ai_status)
+        dns_lay.addLayout(dns_top)
+
+        self.dash_dns_sub = QLabel(
+            "Подбирает самый быстрый рабочий DoH DNS (Comss, Xbox-DNS, Cloudflare, Google и др.) и сам переключает при бане",
+            objectName="Muted",
+        )
+        self.dash_dns_sub.setWordWrap(True)
+        dns_lay.addWidget(self.dash_dns_sub)
+
+        dns_sel_row = QHBoxLayout()
+        dns_sel_row.setSpacing(8)
+        self.combo_dns_provider = QComboBox()
+        self.combo_dns_provider.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_dns_provider.setMinimumContentsLength(22)
+        self._populate_dns_provider_combo()
+        self.combo_dns_provider.currentIndexChanged.connect(self._on_dns_provider_combo_changed)
+        dns_sel_row.addWidget(self.combo_dns_provider, 1)
+
+        self.chk_dns_failover = QCheckBox("Авто-переключение при бане")
+        self.chk_dns_failover.toggled.connect(self._on_dns_failover_toggled)
+        dns_sel_row.addWidget(self.chk_dns_failover)
+        dns_lay.addLayout(dns_sel_row)
+
+        dns_btns = QHBoxLayout()
+        dns_btns.setSpacing(6)
+        self.btn_dns_ai_toggle = QPushButton("Включить", objectName="AccentBtn")
+        self.btn_dns_ai_toggle.clicked.connect(self._on_toggle_dns_ai)
+        self.btn_dns_auto_pick = QPushButton("Авто-выбор (Тест)", objectName="SecondaryBtn")
+        self.btn_dns_auto_pick.clicked.connect(self._on_auto_pick_dns)
+        self.btn_dns_db_sync = QPushButton("Обновить БД IP", objectName="SecondaryBtn")
+        self.btn_dns_db_sync.clicked.connect(self._on_sync_ip_db)
+        btn_dns_copy = QPushButton("DoH URL", objectName="SecondaryBtn")
+        btn_dns_copy.clicked.connect(self._on_copy_dns_ai_doh)
+        dns_btns.addWidget(self.btn_dns_ai_toggle)
+        dns_btns.addWidget(self.btn_dns_auto_pick)
+        dns_btns.addWidget(self.btn_dns_db_sync)
+        dns_btns.addWidget(btn_dns_copy)
+        dns_btns.addStretch(1)
+        dns_lay.addLayout(dns_btns)
+        lay.addWidget(dns_card)
+
+        voice_card = QFrame(objectName="Card")
+        voice_lay = QVBoxLayout(voice_card)
+        voice_lay.setContentsMargins(18, 14, 18, 14)
+        voice_lay.setSpacing(8)
+        voice_top = QHBoxLayout()
+        voice_top.setSpacing(10)
+        voice_lbl = QLabel("Discord Voice • Управление пингом и стабильностью", objectName="SectionTitle")
+        voice_lbl.setWordWrap(True)
+        voice_top.addWidget(voice_lbl, 1)
+        self.dash_voice_status = QLabel("● Загрузка...")
+        self.dash_voice_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
+        voice_top.addWidget(self.dash_voice_status)
+        voice_lay.addLayout(voice_top)
+
+        voice_sub = QLabel(
+            "Если в Discord прыгает пинг или «RTC Connecting» — смените профиль UDP-голоса, сделайте тест джиттера "
+            "или выберите отдельную стратегию для Discord в Настройках.",
+            objectName="Muted",
+        )
+        voice_sub.setWordWrap(True)
+        voice_lay.addWidget(voice_sub)
+
+        voice_row = QHBoxLayout()
+        voice_row.setSpacing(6)
+        self.combo_dash_voice_profile = QComboBox()
+        self.combo_dash_voice_profile.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_dash_voice_profile.setMinimumContentsLength(20)
+        for vkey, vinfo in core.DISCORD_VOICE_PROFILES.items():
+            self.combo_dash_voice_profile.addItem(vinfo["name"], vkey)
+        voice_row.addWidget(self.combo_dash_voice_profile, 1)
+        self.btn_dash_voice_apply = QPushButton("Применить", objectName="AccentBtn")
+        self.btn_dash_voice_apply.clicked.connect(self._on_apply_dash_voice)
+        self.btn_dash_voice_test = QPushButton("Тест пинга/джиттера", objectName="SecondaryBtn")
+        self.btn_dash_voice_test.clicked.connect(self._on_test_discord_voice)
+        btn_dash_voice_settings = QPushButton("Тонкая настройка", objectName="SecondaryBtn")
+        btn_dash_voice_settings.clicked.connect(lambda: self._select_nav(2))
+        voice_row.addWidget(self.btn_dash_voice_apply)
+        voice_row.addWidget(self.btn_dash_voice_test)
+        voice_row.addWidget(btn_dash_voice_settings)
+        voice_lay.addLayout(voice_row)
+        lay.addWidget(voice_card)
+
         tg_card = QFrame(objectName="Card")
         tg_lay = QVBoxLayout(tg_card)
         tg_lay.setContentsMargins(18, 14, 18, 14)
@@ -1461,45 +1560,6 @@ class MainWindow(QMainWindow):
         tg_lay.addLayout(tg_btns)
         lay.addWidget(tg_card)
 
-        dns_card = QFrame(objectName="Card")
-        dns_lay = QVBoxLayout(dns_card)
-        dns_lay.setContentsMargins(18, 14, 18, 14)
-        dns_lay.setSpacing(8)
-        dns_top = QHBoxLayout()
-        dns_top.setSpacing(10)
-        dns_sec_lbl = QLabel("DNS-AI • Нейросети без VPN (ChatGPT, Claude, Gemini)", objectName="SectionTitle")
-        dns_sec_lbl.setWordWrap(True)
-        dns_top.addWidget(dns_sec_lbl, 1)
-        self.dash_dns_ai_status = QLabel("● Отключён")
-        self.dash_dns_ai_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
-        dns_top.addWidget(self.dash_dns_ai_status)
-        dns_lay.addLayout(dns_top)
-
-        dns_sub = QLabel(
-            "Шифрованный DNS (dns-ai.ru): работа ИИ без VPN, ошибок региона и замедления трафика",
-            objectName="Muted",
-        )
-        dns_sub.setWordWrap(True)
-        dns_lay.addWidget(dns_sub)
-
-        dns_btns = QHBoxLayout()
-        dns_btns.setSpacing(6)
-        self.btn_dns_ai_toggle = QPushButton("Включить", objectName="AccentBtn")
-        self.btn_dns_ai_toggle.clicked.connect(self._on_toggle_dns_ai)
-        btn_dns_copy = QPushButton("DoH URL", objectName="SecondaryBtn")
-        btn_dns_copy.clicked.connect(self._on_copy_dns_ai_doh)
-        btn_dns_check = QPushButton("Проверка", objectName="SecondaryBtn")
-        btn_dns_check.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://dns-ai.ru/ip")))
-        btn_dns_site = QPushButton("dns-ai.ru", objectName="SecondaryBtn")
-        btn_dns_site.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://dns-ai.ru/#setup")))
-        dns_btns.addWidget(self.btn_dns_ai_toggle)
-        dns_btns.addWidget(btn_dns_copy)
-        dns_btns.addWidget(btn_dns_check)
-        dns_btns.addWidget(btn_dns_site)
-        dns_btns.addStretch(1)
-        dns_lay.addLayout(dns_btns)
-        lay.addWidget(dns_card)
-
         ds_hosts_card = QFrame(objectName="Card")
         ds_hosts_lay = QVBoxLayout(ds_hosts_card)
         ds_hosts_lay.setContentsMargins(18, 14, 18, 14)
@@ -1514,12 +1574,12 @@ class MainWindow(QMainWindow):
         ds_hosts_top.addWidget(self.dash_ds_hosts_status)
         ds_hosts_lay.addLayout(ds_hosts_top)
 
-        ds_hosts_sub = QLabel(
-            "Обходит IP-бан провайдера на превью YouTube (i.ytimg.com) и картинки Discord (media.discordapp.net) через hosts",
+        self.dash_ds_hosts_sub = QLabel(
+            "Обходит IP-бан провайдера на превью YouTube (i.ytimg.com) и картинки Discord (media.discordapp.net) через личную БД IP",
             objectName="Muted",
         )
-        ds_hosts_sub.setWordWrap(True)
-        ds_hosts_lay.addWidget(ds_hosts_sub)
+        self.dash_ds_hosts_sub.setWordWrap(True)
+        ds_hosts_lay.addWidget(self.dash_ds_hosts_sub)
 
         ds_hosts_btns = QHBoxLayout()
         ds_hosts_btns.setSpacing(6)
@@ -1728,14 +1788,62 @@ class MainWindow(QMainWindow):
         u_lay = QVBoxLayout(u_card)
         u_lay.setContentsMargins(18, 16, 18, 16)
         u_lay.setSpacing(8)
-        u_lay.addWidget(QLabel("2. Диапазон UDP портов (Discord Voice)", objectName="SectionTitle"))
+        u_lay.addWidget(QLabel("2. Discord: Войс, пинг и отдельная стратегия", objectName="SectionTitle"))
+
+        u_lay.addWidget(QLabel("Отдельная стратегия для Discord (TCP / Gateway / CDN):", objectName="Muted"))
+        self.combo_discord_strategy = QComboBox()
+        self.combo_discord_strategy.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_discord_strategy.setMinimumContentsLength(24)
+        self.combo_discord_strategy.addItem("Как основная стратегия", 0)
+        for i, item in enumerate(core.STRATEGIES, 1):
+            self.combo_discord_strategy.addItem(f"#{i}  {item['name']} - {item['desc']}", i)
+        u_lay.addWidget(self.combo_discord_strategy)
+
+        u_lay.addWidget(QLabel("Профиль Discord Voice (UDP / STUN / DTLS):", objectName="Muted"))
+        self.combo_discord_voice_profile = QComboBox()
+        self.combo_discord_voice_profile.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_discord_voice_profile.setMinimumContentsLength(24)
+        for vkey, vinfo in core.DISCORD_VOICE_PROFILES.items():
+            self.combo_discord_voice_profile.addItem(f"{vinfo['name']} — {vinfo['desc']}", vkey)
+        u_lay.addWidget(self.combo_discord_voice_profile)
+
+        u_lay.addWidget(QLabel("Диапазон UDP-портов:", objectName="Muted"))
         self.udp_group = QButtonGroup(self)
-        self.rb_udp_narrow = QRadioButton("NARROW (Discord Voice + Демка L7) — безопасен для игр и VPN")
-        self.rb_udp_wide = QRadioButton("WIDE (50000–65535 + WebRTC DTLS) — усиленный для стримов/демок")
-        self.rb_udp_disabled = QRadioButton("DISABLED — отключить UDP-обход голоса")
-        for rb in (self.rb_udp_narrow, self.rb_udp_wide, self.rb_udp_disabled):
+        self.rb_udp_narrow = QRadioButton("NARROW (19294–19344, 50000–50100) — лучший пинг, безопасен для игр")
+        self.rb_udp_extended = QRadioButton("EXTENDED (19294–19344, 50000–50500) — если NARROW не пробивает войс")
+        self.rb_udp_wide = QRadioButton("WIDE (50000–65535 + DTLS) — усиленный для стримов и демок")
+        self.rb_udp_disabled = QRadioButton("DISABLED — полностью отключить UDP-обход голоса")
+        for rb in (self.rb_udp_narrow, self.rb_udp_extended, self.rb_udp_wide, self.rb_udp_disabled):
             self.udp_group.addButton(rb)
             u_lay.addWidget(rb)
+
+        fine_row = QHBoxLayout()
+        fine_row.setSpacing(10)
+        fine_row.addWidget(QLabel("Повторы фейков (repeats):"))
+        self.combo_voice_repeats = QComboBox()
+        self.combo_voice_repeats.addItem("Авто (из профиля)", 0)
+        for r_val in range(1, 11):
+            self.combo_voice_repeats.addItem(str(r_val), r_val)
+        fine_row.addWidget(self.combo_voice_repeats)
+
+        fine_row.addWidget(QLabel("Ограничение TTL фейка:"))
+        self.combo_voice_ttl = QComboBox()
+        self.combo_voice_ttl.addItem("Авто (AutoTTL/профиль)", 0)
+        self.combo_voice_ttl.addItem("Отключить TTL (-1)", -1)
+        for t_val in range(2, 21):
+            self.combo_voice_ttl.addItem(f"ip_ttl={t_val}", t_val)
+        fine_row.addWidget(self.combo_voice_ttl)
+        fine_row.addStretch()
+        u_lay.addLayout(fine_row)
+
+        we_row = QHBoxLayout()
+        we_row.setSpacing(10)
+        self.chk_discord_webrtc_all = QCheckBox("Усиленный WebRTC payload=all (включать только при отвале стрима/демки)")
+        we_row.addWidget(self.chk_discord_webrtc_all, 1)
+        self.btn_settings_voice_test = QPushButton("Тест пинга войса", objectName="SecondaryBtn")
+        self.btn_settings_voice_test.clicked.connect(self._on_test_discord_voice)
+        we_row.addWidget(self.btn_settings_voice_test)
+        u_lay.addLayout(we_row)
         scroll_lay.addWidget(u_card)
 
         ws_card = QFrame(objectName="Card")
@@ -2123,6 +2231,23 @@ class MainWindow(QMainWindow):
         self.status_timer.timeout.connect(self._poll_winws_status)
         self.status_timer.start(2000)
 
+        cfg = core.load_config()
+        self._cfg_cache = cfg
+        self.dns_watchdog_timer = QTimer(self)
+        self.dns_watchdog_timer.timeout.connect(self._on_dns_watchdog_tick)
+        self._dns_recheck_timer = QTimer(self)
+        self._dns_recheck_timer.setSingleShot(True)
+        self._dns_recheck_timer.timeout.connect(self._on_dns_watchdog_tick)
+        self._update_dns_watchdog_timer(cfg)
+
+    def _update_dns_watchdog_timer(self, cfg: Optional[dict] = None):
+        if not hasattr(self, "dns_watchdog_timer"):
+            return
+        cur = cfg or core.load_config()
+        sec = max(20, min(300, int(cur.get("dns_failover_interval_sec", 45) or 45)))
+        if self.dns_watchdog_timer.interval() != sec * 1000 or not self.dns_watchdog_timer.isActive():
+            self.dns_watchdog_timer.start(sec * 1000)
+
     def _select_nav(self, idx: int):
         self.nav_buttons[idx].setChecked(True)
         self._switch_page(idx)
@@ -2136,7 +2261,7 @@ class MainWindow(QMainWindow):
         if running != self._is_running:
             self._is_running = running
             self._apply_running_visuals(running)
-        self._refresh_tg_ui()
+        self._refresh_tg_ui(self._cfg_cache or None)
 
     @staticmethod
     def _format_bytes(n: int) -> str:
@@ -2155,8 +2280,8 @@ class MainWindow(QMainWindow):
         core.stop_tg_proxy_detached()
         return self.tg_proxy.start("127.0.0.1", port, secret)
 
-    def _refresh_tg_ui(self):
-        cfg = core.load_config()
+    def _refresh_tg_ui(self, cfg_override: Optional[dict] = None):
+        cfg = cfg_override if isinstance(cfg_override, dict) else core.load_config()
         port = int(cfg.get("tg_proxy_port", 1443) or 1443)
         st = self.tg_proxy.get_stats()
         in_proc = st["running"]
@@ -2276,58 +2401,345 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.warning(self, "Тест Telegram WS-Моста", msg)
 
+    def _populate_dns_provider_combo(self):
+        cur_data = self.combo_dns_provider.currentData() if hasattr(self, "combo_dns_provider") and self.combo_dns_provider.count() else None
+        self.combo_dns_provider.blockSignals(True)
+        self.combo_dns_provider.clear()
+        self.combo_dns_provider.addItem("Авто-выбор (самый быстрый рабочий)", "auto")
+        for prov in core.get_dns_providers():
+            self.combo_dns_provider.addItem(f"{prov['name']}  •  {prov.get('desc', '')}", prov["id"])
+        target = cur_data or core.load_config().get("dns_mode", "auto")
+        idx = self.combo_dns_provider.findData(target)
+        self.combo_dns_provider.setCurrentIndex(idx if idx >= 0 else 0)
+        self.combo_dns_provider.blockSignals(False)
+
+    def _set_dns_controls_enabled(self, enabled: bool):
+        for attr in ("btn_dns_ai_toggle", "btn_dns_auto_pick", "btn_dns_db_sync", "combo_dns_provider"):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.setEnabled(enabled)
+
     def _refresh_dns_ai_ui(self):
-        st = core.get_dns_ai_status()
+        cfg = core.load_config()
+        self._cfg_cache = cfg
+        st = core.get_dns_status()
+        wd = st.get("watchdog") or {}
+        if hasattr(self, "chk_dns_failover"):
+            self.chk_dns_failover.blockSignals(True)
+            self.chk_dns_failover.setChecked(bool(cfg.get("dns_auto_failover", True)))
+            self.chk_dns_failover.blockSignals(False)
+        if hasattr(self, "combo_dns_provider"):
+            want_mode = cfg.get("dns_mode", "auto")
+            idx = self.combo_dns_provider.findData(want_mode)
+            if idx >= 0 and self.combo_dns_provider.currentIndex() != idx:
+                self.combo_dns_provider.blockSignals(True)
+                self.combo_dns_provider.setCurrentIndex(idx)
+                self.combo_dns_provider.blockSignals(False)
+
         if st["enabled"]:
-            self.dash_dns_ai_status.setText(f"● Включён ({st['mode']})")
-            self.dash_dns_ai_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
+            pname = st.get("provider_name") or "DNS"
+            lat = int(wd.get("last_latency_ms") or 0)
+            lat_txt = f" • {lat} мс" if lat > 0 else ""
+            wd_status = wd.get("last_status")
+            if wd_status == "offline":
+                self.dash_dns_ai_status.setText(f"● {pname} (оффлайн)")
+                self.dash_dns_ai_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
+            elif wd_status == "warning":
+                self.dash_dns_ai_status.setText(f"● {pname} (перепроверка...)")
+                self.dash_dns_ai_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
+            else:
+                self.dash_dns_ai_status.setText(f"● {pname} ({st['mode']}{lat_txt})")
+                self.dash_dns_ai_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
             self.btn_dns_ai_toggle.setText("Отключить")
             want_obj = "DangerStop"
+            prov = core.get_dns_provider_by_id(st.get("provider_id") or "")
+            ev = wd.get("last_event") or ""
+            desc_base = f"{prov['name']}: {prov.get('desc', '')} ({st.get('template', '')})" if prov else f"Активный DNS: {st.get('template', st['mode'])}"
+            if ev:
+                desc_base += f" | Событие: {ev}"
+            self.dash_dns_sub.setText(desc_base)
         else:
             self.dash_dns_ai_status.setText("● Отключён")
             self.dash_dns_ai_status.setStyleSheet("color: #A79AB8; font-size: 12px; font-weight: 700;")
             self.btn_dns_ai_toggle.setText("Включить")
             want_obj = "AccentBtn"
+            self.dash_dns_sub.setText(
+                f"В базе {len(core.get_dns_providers())} DNS-профилей • авто-выбор самого быстрого и защита от сбоев при бане"
+            )
         if self.btn_dns_ai_toggle.objectName() != want_obj:
             self.btn_dns_ai_toggle.setObjectName(want_obj)
             self.btn_dns_ai_toggle.style().unpolish(self.btn_dns_ai_toggle)
             self.btn_dns_ai_toggle.style().polish(self.btn_dns_ai_toggle)
 
+    def _on_dns_failover_toggled(self, checked: bool):
+        cfg = core.update_config({"dns_auto_failover": bool(checked)})
+        self._cfg_cache = cfg
+        self.append_log(f"Авто-переключение DNS при бане: {'ВКЛ' if checked else 'ВЫКЛ'}")
+
+    def _on_dns_provider_combo_changed(self):
+        mode = str(self.combo_dns_provider.currentData() or "auto")
+        cfg = core.load_config()
+        if cfg.get("dns_mode") == mode:
+            return
+        self._dns_recheck_timer.stop()
+        if core.get_dns_status().get("enabled") or cfg.get("dns_enabled"):
+            self._dns_user_busy = True
+            self._set_dns_controls_enabled(False)
+            self.btn_dns_ai_toggle.setText("Переключение...")
+            self.append_log(f"Переключение DNS на режим «{mode}»...")
+            self._run_bg(core.enable_dns, self._after_toggle_dns_ai, mode, True)
+        else:
+            self._cfg_cache = core.update_config({"dns_mode": mode})
+
     def _on_toggle_dns_ai(self):
-        st = core.get_dns_ai_status()
-        self.btn_dns_ai_toggle.setEnabled(False)
+        self._dns_recheck_timer.stop()
+        st = core.get_dns_status()
+        self._dns_user_busy = True
+        self._set_dns_controls_enabled(False)
         self.btn_dns_ai_toggle.setText("Настройка...")
         if st["enabled"]:
-            self.append_log("Отключение DNS-AI и возврат системного DNS...")
-            self._run_bg(core.disable_dns_ai, self._after_toggle_dns_ai)
+            self.append_log("Отключение шифрованного DNS и возврат системного DHCP...")
+            self._run_bg(core.disable_dns, self._after_toggle_dns_ai)
         else:
-            self.append_log("Настройка шифрованного DNS-AI (dns-ai.ru)...")
-            self._run_bg(core.enable_dns_ai, self._after_toggle_dns_ai)
+            mode = str(self.combo_dns_provider.currentData() or "auto")
+            self.append_log(f"Включение Умного DNS (режим: {mode})...")
+            self._run_bg(core.enable_dns, self._after_toggle_dns_ai, mode, True)
 
     def _after_toggle_dns_ai(self, res):
-        self.btn_dns_ai_toggle.setEnabled(True)
+        self._dns_user_busy = False
+        self._set_dns_controls_enabled(True)
         self._refresh_dns_ai_ui()
+        ok_call, payload = res
+        if ok_call:
+            if isinstance(payload, tuple) and len(payload) >= 2:
+                ok, msg = payload[0], payload[1]
+            else:
+                ok, msg = False, str(payload)
+            self.append_log(msg)
+            if ok:
+                QMessageBox.information(self, "Умный DNS", msg)
+            else:
+                QMessageBox.warning(self, "Умный DNS", msg)
+        else:
+            self.append_log(f"Ошибка DNS: {payload}")
+            QMessageBox.warning(self, "Умный DNS", str(payload))
+
+    def _on_auto_pick_dns(self):
+        self._dns_user_busy = True
+        self._set_dns_controls_enabled(False)
+        self.dash_dns_ai_status.setText("● Тест всех DNS...")
+        self.append_log("Запущен тест скорости и доступности всех DoH DNS-серверов...")
+        self._run_bg(self._auto_pick_dns_worker, self._after_auto_pick_dns)
+
+    def _auto_pick_dns_worker(self) -> dict:
+        bench = core.benchmark_all_dns_providers(timeout=3.0)
+        cfg = core.load_config()
+        applied = None
+        if cfg.get("dns_enabled") or core.get_dns_status().get("enabled"):
+            working = [r for r in bench if r["ok"]]
+            if working:
+                best_id = working[0]["id"]
+                preserve_auto = (cfg.get("dns_mode", "auto") == "auto")
+                ok, msg, _ = core.enable_dns(best_id, auto_probe=False, _preserve_auto_mode=preserve_auto)
+                applied = (ok, msg, working[0])
+        return {"bench": bench, "applied": applied}
+
+    def _after_auto_pick_dns(self, res):
+        self._dns_user_busy = False
+        self._set_dns_controls_enabled(True)
+        ok_call, payload = res
+        if not ok_call or not isinstance(payload, dict):
+            self._refresh_dns_ai_ui()
+            self.append_log(f"Ошибка теста DNS: {payload}")
+            QMessageBox.warning(self, "Авто-выбор DNS", str(payload))
+            return
+        bench = payload.get("bench") or []
+        lines = []
+        for r in bench:
+            if r["ok"]:
+                line = f"[OK {r['latency_ms']} мс] {r['name']} ({r['id']})"
+            else:
+                line = f"[FAIL] {r['name']} — {r['error']}"
+            lines.append(line)
+            self.append_log("  " + line)
+        applied = payload.get("applied")
+        if applied:
+            self.append_log(applied[1])
+            lines.append(f"\nПрименён лучший: {applied[1]}")
+        else:
+            working = [r for r in bench if r["ok"]]
+            if working:
+                lines.append(f"\nЛучший DNS сейчас: {working[0]['name']} ({working[0]['latency_ms']} мс). Нажмите «Включить».")
+        self._refresh_dns_ai_ui()
+        QMessageBox.information(self, "Результаты теста DNS", "\n".join(lines[:14]))
+
+    def _on_sync_ip_db(self):
+        self._set_dns_controls_enabled(False)
+        self.append_log("Обновление личной базы IP и DNS с GitHub...")
+        self._run_bg(self._sync_and_verify_ip_db_worker, self._after_sync_ip_db)
+
+    def _sync_and_verify_ip_db_worker(self) -> tuple[bool, str, dict]:
+        ok, msg, _ = core.sync_ip_db_from_github(timeout=8.0)
+        health = core.verify_ip_db_health(timeout=2.0)
+        return ok, msg, health
+
+    def _after_sync_ip_db(self, res):
+        self._set_dns_controls_enabled(True)
+        self._populate_dns_provider_combo()
+        self._refresh_dns_ai_ui()
+        self._refresh_discord_hosts_ui()
+        ok_call, payload = res
+        if not ok_call:
+            self.append_log(f"Ошибка обновления БД IP: {payload}")
+            QMessageBox.warning(self, "База IP и DNS", str(payload))
+            return
+        ok, msg, health = payload
+        self.append_log(msg)
+        summary = [msg, ""]
+        label_map = {"discord": "Discord Media", "youtube": "YouTube ytimg", "dbd_cf": "DbD CloudFront", "dbd_edge": "DbD Cloudflare"}
+        for k, title in label_map.items():
+            h = health.get(k) or {}
+            top = ", ".join(f"{ip} ({ms}мс)" for ip, ms in (h.get("top") or [])[:2])
+            summary.append(f"{title}: живо {h.get('alive', 0)}/{h.get('total', 0)} | {top or 'нет ответа'}")
+        txt = "\n".join(summary)
+        if ok:
+            QMessageBox.information(self, "База IP и DNS", txt)
+        else:
+            QMessageBox.warning(self, "База IP и DNS (локальная проверка)", txt)
+
+    def _on_dns_watchdog_tick(self):
+        if self._dns_watchdog_busy or self._dns_user_busy:
+            return
+        cfg = core.load_config()
+        if not cfg.get("dns_enabled") or not cfg.get("dns_auto_failover", True):
+            return
+        self._dns_watchdog_busy = True
+        self._run_bg(core.dns_watchdog_tick, self._after_dns_watchdog_tick)
+
+    def _after_dns_watchdog_tick(self, res):
+        self._dns_watchdog_busy = False
+        if self._dns_user_busy:
+            return
+        ok_call, info = res
+        if not ok_call or not isinstance(info, dict):
+            return
+        act = info.get("action")
+        if act == "warning":
+            recheck_ms = int(info.get("recheck_sec", 8)) * 1000
+            self._dns_recheck_timer.start(recheck_ms)
+        elif act == "switched":
+            msg = f"Авто-переключение DNS: {info.get('old_name')} -> {info.get('new_name')} ({info.get('latency_ms')} мс)"
+            self.append_log(msg)
+            if self.tray_icon.isVisible():
+                self.tray_icon.showMessage("Умный DNS", msg, QSystemTrayIcon.MessageIcon.Information, 4000)
+        elif act == "switch_failed":
+            self.append_log(f"[DNS Watchdog] Сбой переключения: {info.get('error')}")
+        if not self._dns_user_busy:
+            self._refresh_dns_ai_ui()
+
+    def _on_copy_dns_ai_doh(self):
+        st = core.get_dns_status()
+        sel_id = str(self.combo_dns_provider.currentData() or "auto") if hasattr(self, "combo_dns_provider") else "auto"
+        prov = core.get_dns_provider_by_id(sel_id) if sel_id != "auto" else None
+        tpl = st.get("template") or (prov.get("doh_template") if prov else core.DNS_AI_TEMPLATE)
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(tpl)
+        self.append_log(f"DoH-адрес скопирован: {tpl}")
+        QMessageBox.information(self, "Умный DNS", f"Адрес DoH скопирован в буфер:\n{tpl}")
+
+    def _refresh_voice_ui(self):
+        if not hasattr(self, "dash_voice_status"):
+            return
+        cfg = core.load_config()
+        vkey = cfg.get("discord_voice_profile", "low_ping")
+        vinfo = core.DISCORD_VOICE_PROFILES.get(vkey, {})
+        vname = vinfo.get("name", vkey).split("(")[0].strip()
+        udp = str(cfg.get("udp_mode", "narrow")).upper()
+        ds_idx = int(cfg.get("discord_strategy_index", 0) or 0)
+        ds_note = f"Своя TCP #{ds_idx}" if ds_idx > 0 else "Общая TCP"
+        self.dash_voice_status.setText(f"● {vname} • {udp} • {ds_note}")
+        color = "#A79AB8" if udp == "DISABLED" else "#34D399"
+        self.dash_voice_status.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 700;")
+        if hasattr(self, "combo_dash_voice_profile"):
+            pos = self.combo_dash_voice_profile.findData(vkey)
+            if pos >= 0 and self.combo_dash_voice_profile.currentIndex() != pos:
+                self.combo_dash_voice_profile.blockSignals(True)
+                self.combo_dash_voice_profile.setCurrentIndex(pos)
+                self.combo_dash_voice_profile.blockSignals(False)
+
+    def _on_apply_dash_voice(self):
+        vkey = str(self.combo_dash_voice_profile.currentData() or "low_ping")
+        cfg = core.update_config({"discord_voice_profile": vkey})
+        self._cfg_cache = cfg
+        vname = core.DISCORD_VOICE_PROFILES.get(vkey, {}).get("name", vkey)
+        self.append_log(f"Установлен профиль Discord Voice: {vname}")
+        if core.is_winws_running():
+            self.btn_dash_voice_apply.setEnabled(False)
+            self._run_bg(core.start_bypass_background, self._after_apply_dash_voice)
+        else:
+            self.refresh_all_state()
+            QMessageBox.information(self, "Discord Voice", f"Профиль «{vname}» сохранён.")
+
+    def _after_apply_dash_voice(self, res):
+        self.btn_dash_voice_apply.setEnabled(True)
         ok_call, payload = res
         if ok_call:
             ok, msg = payload
             self.append_log(msg)
-            if ok:
-                QMessageBox.information(self, "DNS-AI", msg)
-            else:
-                QMessageBox.warning(self, "DNS-AI", msg)
+            if not ok:
+                QMessageBox.warning(self, "Ошибка запуска", msg)
         else:
-            self.append_log(f"Ошибка DNS-AI: {payload}")
-            QMessageBox.warning(self, "DNS-AI", str(payload))
+            QMessageBox.warning(self, "Ошибка запуска", str(payload))
+        self.refresh_all_state()
 
-    def _on_copy_dns_ai_doh(self):
-        cb = QApplication.clipboard()
-        if cb is not None:
-            cb.setText(core.DNS_AI_TEMPLATE)
-        self.append_log(f"DoH-адрес скопирован: {core.DNS_AI_TEMPLATE}")
-        QMessageBox.information(self, "DNS-AI", f"Адрес DoH скопирован в буфер:\n{core.DNS_AI_TEMPLATE}")
+    def _on_test_discord_voice(self):
+        for attr in ("btn_dash_voice_test", "btn_settings_voice_test"):
+            b = getattr(self, attr, None)
+            if b is not None:
+                b.setEnabled(False)
+        if hasattr(self, "dash_voice_status"):
+            self.dash_voice_status.setText("● Замер пинга/джиттера UDP...")
+        self.append_log("Запущена диагностика Discord Voice (UDP STUN джиттер/потери + Gateway/CDN)...")
+        self._run_bg(core.diagnose_discord_voice, self._after_test_discord_voice)
+
+    def _after_test_discord_voice(self, res):
+        for attr in ("btn_dash_voice_test", "btn_settings_voice_test"):
+            b = getattr(self, attr, None)
+            if b is not None:
+                b.setEnabled(True)
+        self._refresh_voice_ui()
+        ok_call, info = res
+        if not ok_call or not isinstance(info, dict):
+            self.append_log(f"Ошибка теста Discord Voice: {info}")
+            QMessageBox.warning(self, "Диагностика Discord Voice", str(info))
+            return
+        gw_ok, gw_c = info["gateway"]
+        cdn_ok, cdn_c = info["cdn"]
+        med_ok, med_c = info["media"]
+        report = (
+            f"STUN UDP ({info['stun_server']}): {info['recv']}/{info['sent']} пакетов, "
+            f"потери {info['loss_pct']}%, пинг {info['avg_ms']} мс (min {info['min_ms']} / max {info['max_ms']}), "
+            f"джиттер {info['jitter_ms']} мс\n"
+            f"Gateway TCP: {'OK' if gw_ok else 'FAIL'} ({gw_c})  |  "
+            f"CDN: {'OK' if cdn_ok else 'FAIL'} ({cdn_c})  |  "
+            f"Media: {'OK' if med_ok else 'FAIL'} ({med_c})\n\n"
+            f"{info['verdict']}"
+        )
+        self.append_log(f"[Discord Voice тест] потери={info['loss_pct']}%, avg={info['avg_ms']}мс, джиттер={info['jitter_ms']}мс")
+        if info["stun_ok"] and gw_ok and info["loss_pct"] == 0:
+            QMessageBox.information(self, "Диагностика Discord Voice", report)
+        else:
+            QMessageBox.warning(self, "Диагностика Discord Voice", report)
 
     def _refresh_discord_hosts_ui(self):
         st = core.get_discord_hosts_status()
+        if hasattr(self, "dash_ds_hosts_sub"):
+            db = core.load_ip_db()
+            self.dash_ds_hosts_sub.setText(
+                f"Обходит IP-бан провайдера на превью YouTube и картинки Discord через hosts "
+                f"(личная БД: {len(db.get('discord_media_ips', []))} DS / {len(db.get('youtube_img_ips', []))} YT IP)"
+            )
         if st["enabled"]:
             if st.get("has_youtube"):
                 self.dash_ds_hosts_status.setText(f"● Активен (DS {len(st['discord_ips'])} + YT {len(st['youtube_ips'])} IP)")
@@ -2362,8 +2774,12 @@ class MainWindow(QMainWindow):
     def _on_refresh_discord_hosts(self):
         self.btn_ds_hosts_toggle.setEnabled(False)
         self.btn_ds_hosts_refresh.setEnabled(False)
-        self.append_log("Переподбор рабочих IP для картинок Discord и превью YouTube (hosts)...")
-        self._run_bg(core.enable_discord_hosts_fix, self._after_discord_hosts_change)
+        self.append_log("Синхронизация БД IP с GitHub и переподбор рабочих IP (hosts)...")
+        self._run_bg(self._refresh_hosts_with_db_sync, self._after_discord_hosts_change)
+
+    def _refresh_hosts_with_db_sync(self) -> tuple[bool, str]:
+        core.sync_ip_db_from_github(timeout=4.0)
+        return core.enable_discord_hosts_fix()
 
     def _after_discord_hosts_change(self, res):
         self.btn_ds_hosts_toggle.setEnabled(True)
@@ -2653,6 +3069,7 @@ class MainWindow(QMainWindow):
         self._apply_running_visuals(self._is_running)
 
         cfg = core.load_config()
+        self._cfg_cache = cfg
         idx = cfg.get("index", 0)
         strat_str = cfg.get("strategy", "")
         strat_label = f"#{idx}" if idx else "Кастомная"
@@ -2662,15 +3079,19 @@ class MainWindow(QMainWindow):
         self.dash_cfg_strat.setText(f"Стратегия: {strat_label}")
         ws_mode = cfg.get("youtube_ws_mode", "ws-disorder")
         ws_label = core.YOUTUBE_WS_MODES.get(ws_mode, ws_mode)
-        self.dash_cfg_udp.setText(f"Движок: zapret2 ({core.get_engine_name()})  •  UDP: {cfg.get('udp_mode', 'narrow').upper()}")
+        ds_idx = int(cfg.get("discord_strategy_index", 0) or 0)
+        ds_tag = f"  •  DS: #{ds_idx}" if ds_idx > 0 else ""
+        self.dash_cfg_udp.setText(f"Движок: zapret2 ({core.get_engine_name()})  •  UDP: {cfg.get('udp_mode', 'narrow').upper()}{ds_tag}")
         self.dash_cfg_ws.setText(f"YouTube WS: {ws_label}")
         self.dash_cfg_sni.setText(f"Fake SNI: {cfg.get('fake_sni', 'www.sferum.ru')}")
         self.sb_strat_lbl.setText(f"Стратегия: #{idx if idx else '?'}")
-        self._refresh_tg_ui()
+        self._refresh_tg_ui(cfg)
         self._refresh_dns_ai_ui()
+        self._refresh_voice_ui()
         self._refresh_discord_hosts_ui()
         self._refresh_dbd_hosts_ui()
         self._refresh_diagnostics()
+        self._update_dns_watchdog_timer(cfg)
 
         info = core.get_autorun_info()
         if info["enabled"]:
@@ -2701,10 +3122,22 @@ class MainWindow(QMainWindow):
         self._latest_release_url = f"https://github.com/{core.GITHUB_OWNER}/{core.GITHUB_REPO}/releases"
         self._latest_asset_url = ""
         self._run_bg(core.check_files_integrity, self._on_startup_integrity_checked)
+        self._run_bg(lambda: core.sync_ip_db_from_github(timeout=6.0), self._on_startup_ip_db_synced)
         if core.IS_WINDOWS:
             self._run_bg(core.get_defender_exclusion_status, self._on_startup_defender_checked)
         self._run_bg(core.fetch_github_avatar, self._on_avatar_loaded)
         self._on_check_updates(silent=True)
+
+    def _on_startup_ip_db_synced(self, res):
+        ok_call, payload = res
+        if not ok_call or not isinstance(payload, tuple):
+            return
+        ok, msg, _ = payload
+        if ok:
+            self.append_log(msg)
+            self._populate_dns_provider_combo()
+            self._refresh_dns_ai_ui()
+            self._refresh_discord_hosts_ui()
 
     def _on_startup_defender_checked(self, res):
         ok_call, st = res
@@ -3075,7 +3508,7 @@ class MainWindow(QMainWindow):
                     break
         if best_idx is None:
             for r in results:
-                if r["yt"] or r.get("cdn"):
+                if r["yt"] or r["ds"] or r.get("cdn"):
                     best_idx = r["index"]
                     break
         if best_idx is None and results:
@@ -3101,10 +3534,8 @@ class MainWindow(QMainWindow):
             return
 
         idx = row + 1
-        cfg = core.load_config()
-        cfg["strategy"] = core.STRATEGIES[row]["args"]
-        cfg["index"] = idx
-        core.save_config(cfg)
+        cfg = core.update_config({"strategy": core.STRATEGIES[row]["args"], "index": idx})
+        self._cfg_cache = cfg
         self.append_log(f"Сохранена стратегия #{idx} ({core.STRATEGIES[row]['name']}). Запуск обхода...")
         self.btn_tune_apply.setEnabled(False)
         self._run_bg(core.start_bypass_background, self._after_apply_tune)
@@ -3130,10 +3561,26 @@ class MainWindow(QMainWindow):
         udp = cfg.get("udp_mode", "narrow")
         if udp == "wide":
             self.rb_udp_wide.setChecked(True)
+        elif udp == "extended":
+            self.rb_udp_extended.setChecked(True)
         elif udp == "disabled":
             self.rb_udp_disabled.setChecked(True)
         else:
             self.rb_udp_narrow.setChecked(True)
+
+        ds_idx_pos = self.combo_discord_strategy.findData(int(cfg.get("discord_strategy_index", 0) or 0))
+        self.combo_discord_strategy.setCurrentIndex(ds_idx_pos if ds_idx_pos >= 0 else 0)
+
+        vp_pos = self.combo_discord_voice_profile.findData(cfg.get("discord_voice_profile", "low_ping"))
+        self.combo_discord_voice_profile.setCurrentIndex(vp_pos if vp_pos >= 0 else 0)
+
+        rep_pos = self.combo_voice_repeats.findData(int(cfg.get("discord_voice_repeats", 0) or 0))
+        self.combo_voice_repeats.setCurrentIndex(rep_pos if rep_pos >= 0 else 0)
+
+        ttl_pos = self.combo_voice_ttl.findData(int(cfg.get("discord_voice_ttl", 0) or 0))
+        self.combo_voice_ttl.setCurrentIndex(ttl_pos if ttl_pos >= 0 else 0)
+
+        self.chk_discord_webrtc_all.setChecked(bool(cfg.get("discord_webrtc_all", False)))
 
         ws_idx = self.combo_yt_ws.findData(cfg.get("youtube_ws_mode", "ws-disorder"))
         if ws_idx >= 0:
@@ -3162,6 +3609,8 @@ class MainWindow(QMainWindow):
         udp_mode = "narrow"
         if self.rb_udp_wide.isChecked():
             udp_mode = "wide"
+        elif self.rb_udp_extended.isChecked():
+            udp_mode = "extended"
         elif self.rb_udp_disabled.isChecked():
             udp_mode = "disabled"
 
@@ -3173,17 +3622,26 @@ class MainWindow(QMainWindow):
 
         cfg = core.load_config()
         old_port = int(cfg.get("tg_proxy_port", 1443) or 1443)
-        cfg["index"] = idx
-        cfg["strategy"] = core.STRATEGIES[idx - 1]["args"]
-        cfg["udp_mode"] = udp_mode
-        cfg["youtube_ws_mode"] = self.combo_yt_ws.currentData() or "ws-disorder"
-        cfg["fake_sni"] = sni_val
-        cfg["minimize_to_tray"] = self.chk_minimize_tray.isChecked()
-        cfg["tg_dpi_bypass"] = self.chk_tg_dpi.isChecked()
-        cfg["tg_proxy_enabled"] = self.chk_tg_proxy.isChecked()
-        cfg["tg_proxy_port"] = int(self.spin_tg_port.value())
-        core.ensure_tg_secret(cfg)
-        core.save_config(cfg)
+        updates = {
+            "index": idx,
+            "strategy": core.STRATEGIES[idx - 1]["args"],
+            "udp_mode": udp_mode,
+            "discord_strategy_index": int(self.combo_discord_strategy.currentData() or 0),
+            "discord_voice_profile": str(self.combo_discord_voice_profile.currentData() or "low_ping"),
+            "discord_voice_repeats": int(self.combo_voice_repeats.currentData() or 0),
+            "discord_voice_ttl": int(self.combo_voice_ttl.currentData() or 0),
+            "discord_webrtc_all": self.chk_discord_webrtc_all.isChecked(),
+            "youtube_ws_mode": self.combo_yt_ws.currentData() or "ws-disorder",
+            "fake_sni": sni_val,
+            "minimize_to_tray": self.chk_minimize_tray.isChecked(),
+            "tg_dpi_bypass": self.chk_tg_dpi.isChecked(),
+            "tg_proxy_enabled": self.chk_tg_proxy.isChecked(),
+            "tg_proxy_port": int(self.spin_tg_port.value()),
+        }
+        tmp_cfg = {**cfg, **updates}
+        updates["tg_proxy_secret"] = core.ensure_tg_secret(tmp_cfg)
+        cfg = core.update_config(updates)
+        self._cfg_cache = cfg
 
         if not cfg["tg_proxy_enabled"]:
             self.tg_proxy.stop()
@@ -3194,7 +3652,8 @@ class MainWindow(QMainWindow):
             self._ensure_tg_proxy_started(cfg)
 
         self.append_log(
-            f"Настройки сохранены: стратегия #{idx}, UDP={udp_mode.upper()}, SNI={sni_val}, "
+            f"Настройки сохранены: стратегия #{idx}, DS=#{cfg['discord_strategy_index']}, "
+            f"Voice={cfg['discord_voice_profile']}, UDP={udp_mode.upper()}, SNI={sni_val}, "
             f"TG-DPI={'ВКЛ' if cfg['tg_dpi_bypass'] else 'ВЫКЛ'}, TG-Мост={cfg['tg_proxy_port']}"
         )
         if core.is_winws_running():
@@ -3209,8 +3668,12 @@ class MainWindow(QMainWindow):
         self.btn_save_settings.setEnabled(True)
         ok_call, payload = res
         if ok_call:
-            _, msg = payload
+            ok, msg = payload
             self.append_log(msg)
+            if not ok:
+                QMessageBox.warning(self, "Ошибка запуска", msg)
+        else:
+            QMessageBox.warning(self, "Ошибка запуска", str(payload))
         self.refresh_all_state()
 
     def _load_exclusion_editor(self):
@@ -3336,7 +3799,17 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _stop_all_timers(self):
+        for attr in ("status_timer", "dns_watchdog_timer", "_dns_recheck_timer"):
+            t = getattr(self, attr, None)
+            if t is not None:
+                try:
+                    t.stop()
+                except Exception:
+                    pass
+
     def _quit_app_keep_bypass(self):
+        self._stop_all_timers()
         if self.tg_proxy.is_running():
             port = self.tg_proxy._port
             self.tg_proxy.stop()
@@ -3347,6 +3820,7 @@ class MainWindow(QMainWindow):
         QApplication.quit()
 
     def _quit_app_stop_bypass(self):
+        self._stop_all_timers()
         core.kill_winws(timeout=2.0)
         self.tg_proxy.stop()
         core.stop_tg_proxy_detached()
@@ -3369,6 +3843,7 @@ class MainWindow(QMainWindow):
                     2000,
                 )
             return
+        self._stop_all_timers()
         self._release_ipc_server()
         self.tray_icon.hide()
         super().closeEvent(event)

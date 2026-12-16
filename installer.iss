@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4.6"
+  #define MyAppVersion "2.5.0"
 #endif
 #ifndef MyDistDir
   #define MyDistDir "..\_nuitka_out\zapret_manager.dist"
@@ -57,6 +57,7 @@ Source: "bin\cygwin1.dll"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "bin\*.bin"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "lua\*.lua"; DestDir: "{app}\lua"; Flags: ignoreversion
 Source: "lists\*.txt"; DestDir: "{app}\lists"; Excludes: "*-user.txt"; Flags: ignoreversion
+Source: "lists\*.json"; DestDir: "{app}\lists"; Flags: ignoreversion
 Source: "lists\*-user.txt"; DestDir: "{app}\lists"; Flags: onlyifdoesntexist
 Source: "app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion

@@ -13,6 +13,7 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -53,10 +54,267 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.4.6"
+APP_VERSION = "2.5.0"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
+
+IP_DB_REMOTE_URLS = (
+    f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/main/lists/unfit-ip-db.json",
+    f"https://cdn.jsdelivr.net/gh/{GITHUB_OWNER}/{GITHUB_REPO}@main/lists/unfit-ip-db.json",
+)
+
+BUILTIN_IP_DB = {
+    "schema_version": 1,
+    "updated_at": "2026-12-17",
+    "source": "builtin",
+    "dns_servers": [
+        {
+            "id": "comss",
+            "name": "Comss.one DNS",
+            "category": "bypass",
+            "tags": ["Обход", "Игры", "AI"],
+            "ipv4": ["45.8.146.108", "45.8.146.110"],
+            "ipv6": [],
+            "doh_template": "https://dns.comss.one/dns-query",
+            "doh_host": "dns.comss.one",
+            "dot_host": "dns.comss.one",
+            "priority": 10,
+            "desc": "Обход + Игры + AI",
+            "check_url": "https://www.comss.ru/page.php?id=7315",
+            "site_url": "https://www.comss.ru/page.php?id=7315",
+        },
+        {
+            "id": "xbox_dns",
+            "name": "Xbox DNS",
+            "category": "bypass",
+            "tags": ["Игры", "Консоли", "AI"],
+            "ipv4": ["111.88.96.54", "111.88.96.55"],
+            "ipv6": [],
+            "doh_template": "https://xbox-dns.ru/dns-query",
+            "doh_host": "xbox-dns.ru",
+            "dot_host": "xbox-dns.ru",
+            "priority": 15,
+            "desc": "Игры + Консоли + AI",
+            "check_url": "https://xbox-dns.ru/test/",
+            "site_url": "https://xbox-dns.ru/",
+        },
+        {
+            "id": "dns_ai",
+            "name": "DNS-AI",
+            "category": "bypass",
+            "tags": ["AI"],
+            "ipv4": ["45.15.184.29", "46.29.165.153"],
+            "ipv6": ["2a12:5940:d4ef::2", "2a00:b700:3::1:96"],
+            "doh_template": "https://dns.dns-ai.ru/dns-query",
+            "doh_host": "dns.dns-ai.ru",
+            "dot_host": "dns.dns-ai.ru",
+            "priority": 20,
+            "desc": "AI без VPN",
+            "check_url": "https://dns-ai.ru/ip",
+            "site_url": "https://dns-ai.ru/#setup",
+            "dynamic_manifests": [
+                "https://raw.githubusercontent.com/confeden/DNS-AI/main/endpoints.json",
+                "https://dns-ai.ru/endpoints.json",
+            ],
+        },
+        {
+            "id": "cloudflare",
+            "name": "Cloudflare 1.1.1.1",
+            "category": "fast",
+            "tags": ["Discord", "Игры"],
+            "ipv4": ["1.1.1.1", "1.0.0.1"],
+            "ipv6": ["2606:4700:4700::1111", "2606:4700:4700::1001"],
+            "doh_template": "https://cloudflare-dns.com/dns-query",
+            "doh_host": "cloudflare-dns.com",
+            "dot_host": "one.one.one.one",
+            "priority": 25,
+            "desc": "Быстрый (Discord / Игры)",
+            "check_url": "https://1.1.1.1/help",
+            "site_url": "https://1.1.1.1/",
+        },
+        {
+            "id": "google",
+            "name": "Google Public DNS",
+            "category": "stable",
+            "tags": ["YouTube", "Google"],
+            "ipv4": ["8.8.8.8", "8.8.4.4"],
+            "ipv6": ["2001:4860:4860::8888", "2001:4860:4860::8844"],
+            "doh_template": "https://dns.google/dns-query",
+            "doh_host": "dns.google",
+            "dot_host": "dns.google",
+            "priority": 30,
+            "desc": "Стабильный (YouTube / Google)",
+            "check_url": "https://dns.google/",
+            "site_url": "https://developers.google.com/speed/public-dns",
+        },
+        {
+            "id": "adguard",
+            "name": "AdGuard DNS",
+            "category": "adblock",
+            "tags": ["Без рекламы", "DoH"],
+            "ipv4": ["94.140.14.14", "94.140.15.15"],
+            "ipv6": ["2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"],
+            "doh_template": "https://dns.adguard-dns.com/dns-query",
+            "doh_host": "dns.adguard-dns.com",
+            "dot_host": "dns.adguard-dns.com",
+            "priority": 35,
+            "desc": "Без рекламы + DoH",
+            "check_url": "https://adguard-dns.io/en/welcome.html",
+            "site_url": "https://adguard-dns.io/",
+        },
+        {
+            "id": "controld",
+            "name": "Control D Free",
+            "category": "unfiltered",
+            "tags": ["Без фильтрации", "DoH"],
+            "ipv4": ["76.76.2.0", "76.76.10.0"],
+            "ipv6": ["2606:1a40::", "2606:1a40:1::"],
+            "doh_template": "https://freedns.controld.com/p0",
+            "doh_host": "freedns.controld.com",
+            "dot_host": "p0.freedns.controld.com",
+            "priority": 40,
+            "desc": "Без фильтрации + DoH",
+            "check_url": "https://controld.com/free-dns",
+            "site_url": "https://controld.com/free-dns",
+        },
+        {
+            "id": "nextdns",
+            "name": "NextDNS",
+            "category": "fast",
+            "tags": ["DoH"],
+            "ipv4": ["45.90.28.0", "45.90.30.0"],
+            "ipv6": ["2a07:a8c0::", "2a07:a8c1::"],
+            "doh_template": "https://dns.nextdns.io/dns-query",
+            "doh_host": "dns.nextdns.io",
+            "dot_host": "dns.nextdns.io",
+            "priority": 45,
+            "desc": "Быстрый DoH",
+            "check_url": "https://test.nextdns.io/",
+            "site_url": "https://nextdns.io/",
+        },
+        {
+            "id": "quad9",
+            "name": "Quad9 Security",
+            "category": "security",
+            "tags": ["Защита", "Приватность"],
+            "ipv4": ["9.9.9.9", "149.112.112.112"],
+            "ipv6": ["2620:fe::fe", "2620:fe::9"],
+            "doh_template": "https://dns.quad9.net/dns-query",
+            "doh_host": "dns.quad9.net",
+            "dot_host": "dns.quad9.net",
+            "priority": 50,
+            "desc": "Защита + Приватность",
+            "check_url": "https://on.quad9.net/",
+            "site_url": "https://quad9.net/",
+        },
+        {
+            "id": "opendns",
+            "name": "Cisco OpenDNS",
+            "category": "reserve",
+            "tags": ["Резерв"],
+            "ipv4": ["208.67.222.222", "208.67.220.220"],
+            "ipv6": ["2620:119:35::35", "2620:119:53::53"],
+            "doh_template": "https://doh.opendns.com/dns-query",
+            "doh_host": "doh.opendns.com",
+            "dot_host": "dns.opendns.com",
+            "priority": 55,
+            "desc": "Надёжный резерв",
+            "check_url": "https://welcome.opendns.com/",
+            "site_url": "https://www.opendns.com/",
+        },
+        {
+            "id": "cleanbrowsing",
+            "name": "CleanBrowsing",
+            "category": "reserve",
+            "tags": ["Резерв", "DoH"],
+            "ipv4": ["185.228.168.9", "185.228.169.9"],
+            "ipv6": ["2a0d:2a00:1::2", "2a0d:2a00:2::2"],
+            "doh_template": "https://doh.cleanbrowsing.org/doh/security-filter/",
+            "doh_host": "doh.cleanbrowsing.org",
+            "dot_host": "security-filter-dns.cleanbrowsing.org",
+            "priority": 60,
+            "desc": "Резервный DoH",
+            "check_url": "https://cleanbrowsing.org/",
+            "site_url": "https://cleanbrowsing.org/",
+        },
+        {
+            "id": "malw",
+            "name": "Malw.link DNS",
+            "category": "bypass",
+            "tags": ["Сообщество", "AI", "Игры"],
+            "ipv4": ["179.254.166.171", "164.5.224.81"],
+            "ipv6": ["2a12:bec4:1bb0:27dd::2", "2a13:82c0:0:d::3"],
+            "doh_template": "https://dns.malw.link/dns-query",
+            "doh_host": "dns.malw.link",
+            "dot_host": "dns.malw.link",
+            "priority": 65,
+            "desc": "Сообщество / AI / Игры",
+            "check_url": "https://malw.link/dns/",
+            "site_url": "https://malw.link/dns/",
+        },
+    ],
+    "discord_media_ips": [
+        "162.159.138.234", "162.159.137.234", "162.159.137.232", "162.159.135.234",
+        "162.159.136.234", "162.159.136.232", "162.159.137.233", "162.159.138.233",
+        "162.159.136.233", "162.159.135.232", "162.159.135.233", "162.159.138.232",
+        "162.159.128.232", "162.159.128.233", "162.159.129.232", "162.159.129.233",
+        "162.159.130.232", "162.159.130.233", "162.159.133.232", "162.159.133.233",
+        "162.159.134.232", "162.159.134.233", "162.159.135.235", "162.159.136.235",
+    ],
+    "youtube_img_ips": [
+        "74.125.205.100", "74.125.131.100", "209.85.233.100", "64.233.162.100",
+        "64.233.165.100", "142.251.157.4", "142.251.156.13", "142.251.152.4",
+        "173.194.222.100", "173.194.73.100", "142.251.1.100", "142.250.74.78",
+        "142.250.150.100", "142.250.185.78", "142.251.32.78", "142.250.184.174",
+    ],
+    "dbd_cloudfront_ips": [
+        "108.156.22.50", "52.84.50.9", "52.84.50.64", "3.167.2.113",
+        "3.167.2.94", "13.32.28.24", "13.32.28.93", "18.165.61.50",
+    ],
+    "dbd_cloudflare_ips": [
+        "162.159.138.232", "162.159.134.42", "172.64.155.141", "104.18.16.241",
+        "104.18.2.180", "104.18.3.180", "162.159.135.42", "162.159.136.232",
+    ],
+    "stun_servers": [
+        ["stun.cloudflare.com", 3478],
+        ["stun.l.google.com", 19302],
+        ["stun1.l.google.com", 19302],
+        ["stun.nextcloud.com", 443],
+        ["stun.sipgate.net", 3478],
+    ],
+}
+
+DISCORD_VOICE_PROFILES = {
+    "low_ping": {
+        "name": "Низкий пинг (AutoTTL + Light Fake)",
+        "desc": "Минимум задержки и джиттера: 2 лёгких фейка с ограничением TTL не долетают до Discord",
+    },
+    "balanced": {
+        "name": "Сбалансированный (STUN2 + TTL-Fake)",
+        "desc": "Стабильный коннект и низкий пинг на большинстве провайдеров",
+    },
+    "udplen_clean": {
+        "name": "Чистый UDPLen (без фейков)",
+        "desc": "Меняет длину только пакетов STUN/Discovery, не создавая лишнего трафика в голосе",
+    },
+    "zero_light": {
+        "name": "Лёгкий Zero-Fake (1 пакет + TTL)",
+        "desc": "Максимально щадящий профиль для слабого или нестабильного канала",
+    },
+    "anti_drop": {
+        "name": "Анти-отвал WebRTC/DTLS",
+        "desc": "Отдельно пробивает DTLS Handshake при «RTC Connecting» или зависании демки",
+    },
+    "badsum_fake": {
+        "name": "BadSum Fake (битая контрольная сумма)",
+        "desc": "Идеально для низкого пинга, если провайдер режет стандартный TTL-обход",
+    },
+    "classic": {
+        "name": "Классический (ACTIVE_DISCORD ×6)",
+        "desc": "Агрессивный классический профиль (если лёгкие профили не пробивают войс)",
+    },
+}
 
 DNS_AI_TEMPLATE = "https://dns.dns-ai.ru/dns-query"
 DNS_AI_TLS_HOST = "dns.dns-ai.ru"
@@ -209,10 +467,12 @@ WORK_DIR = get_work_dir()
 BIN_DIR = WORK_DIR / "bin"
 LUA_DIR = WORK_DIR / "lua"
 LISTS_DIR = WORK_DIR / "lists"
+IP_DB_FILE = LISTS_DIR / "unfit-ip-db.json"
 CONFIG_FILE = WORK_DIR / "zapret_config.json"
 AUTORUN_LOG_FILE = WORK_DIR / "autorun.log"
 TG_PROXY_PID_FILE = WORK_DIR / "tg_proxy.pid"
 DNS_AI_STATE_FILE = WORK_DIR / ".dns_ai_state.json"
+DNS_STATE_FILE = WORK_DIR / ".dns_state.json"
 if IS_WINDOWS:
     CURL_EXE = r"C:\Windows\System32\curl.exe" if os.path.exists(r"C:\Windows\System32\curl.exe") else "curl"
 else:
@@ -578,8 +838,10 @@ def cleanup_linux_firewall() -> None:
             ("tcp", "80,443,2053,2083,2087,2096,5222,8443"),
             ("tcp", "80,443,2053,2083,2087,2096,8443"),
             ("udp", "443,19294:19344,50000:50100"),
+            ("udp", "443,19294:19344,50000:50500"),
             ("udp", "443,19294:19344,50000:65535"),
             ("udp", "443,19294:19344,12"),
+            ("udp", "443"),
         ):
             for _ in range(3):
                 try:
@@ -743,6 +1005,11 @@ def default_config() -> dict:
         "strategy": STRATEGIES[0]["args"],
         "index": 1,
         "udp_mode": "narrow",
+        "discord_strategy_index": 0,
+        "discord_voice_profile": "low_ping",
+        "discord_voice_repeats": 0,
+        "discord_voice_ttl": 0,
+        "discord_webrtc_all": False,
         "youtube_ws_mode": "ws-disorder",
         "fake_sni": "www.sferum.ru",
         "minimize_to_tray": True,
@@ -751,6 +1018,11 @@ def default_config() -> dict:
         "tg_proxy_port": 1443,
         "tg_proxy_secret": "",
         "desktop_shortcut_created": False,
+        "dns_enabled": False,
+        "dns_mode": "auto",
+        "dns_active_provider": "",
+        "dns_auto_failover": True,
+        "dns_failover_interval_sec": 45,
     }
 
 
@@ -766,8 +1038,18 @@ def load_config() -> dict:
                     cfg["strategy"] = str(data["strategy"])
                 if isinstance(data.get("index"), int):
                     cfg["index"] = data["index"]
-                if data.get("udp_mode") in ("narrow", "wide", "disabled"):
+                if data.get("udp_mode") in ("narrow", "extended", "wide", "disabled"):
                     cfg["udp_mode"] = data["udp_mode"]
+                if isinstance(data.get("discord_strategy_index"), int) and 0 <= data["discord_strategy_index"] <= len(STRATEGIES):
+                    cfg["discord_strategy_index"] = data["discord_strategy_index"]
+                if data.get("discord_voice_profile") in DISCORD_VOICE_PROFILES:
+                    cfg["discord_voice_profile"] = data["discord_voice_profile"]
+                if isinstance(data.get("discord_voice_repeats"), int) and 0 <= data["discord_voice_repeats"] <= 10:
+                    cfg["discord_voice_repeats"] = data["discord_voice_repeats"]
+                if isinstance(data.get("discord_voice_ttl"), int) and (data["discord_voice_ttl"] in (-1, 0) or 2 <= data["discord_voice_ttl"] <= 20):
+                    cfg["discord_voice_ttl"] = data["discord_voice_ttl"]
+                if isinstance(data.get("discord_webrtc_all"), bool):
+                    cfg["discord_webrtc_all"] = data["discord_webrtc_all"]
                 if data.get("youtube_ws_mode") in YOUTUBE_WS_MODES:
                     cfg["youtube_ws_mode"] = data["youtube_ws_mode"]
                 if data.get("fake_sni"):
@@ -788,6 +1070,16 @@ def load_config() -> dict:
                         cfg["tg_proxy_secret"] = raw_s
                 if isinstance(data.get("desktop_shortcut_created"), bool):
                     cfg["desktop_shortcut_created"] = data["desktop_shortcut_created"]
+                if isinstance(data.get("dns_enabled"), bool):
+                    cfg["dns_enabled"] = data["dns_enabled"]
+                if isinstance(data.get("dns_mode"), str) and data["dns_mode"].strip():
+                    cfg["dns_mode"] = data["dns_mode"].strip()
+                if isinstance(data.get("dns_active_provider"), str):
+                    cfg["dns_active_provider"] = data["dns_active_provider"].strip()
+                if isinstance(data.get("dns_auto_failover"), bool):
+                    cfg["dns_auto_failover"] = data["dns_auto_failover"]
+                if isinstance(data.get("dns_failover_interval_sec"), int):
+                    cfg["dns_failover_interval_sec"] = max(20, min(300, data["dns_failover_interval_sec"]))
         except Exception:
             pass
     # Авто-миграция конфига v1 (--dpi-desync=) на синтаксис zapret2 (--lua-desync=)
@@ -812,10 +1104,28 @@ def load_config() -> dict:
     return cfg
 
 
+_CONFIG_LOCK = threading.Lock()
+
+
 def save_config(config: dict) -> None:
     WORK_DIR.mkdir(parents=True, exist_ok=True)
-    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=4, ensure_ascii=False)
+    with _CONFIG_LOCK:
+        tmp_cfg = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
+        with open(tmp_cfg, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=4, ensure_ascii=False)
+        tmp_cfg.replace(CONFIG_FILE)
+
+
+def update_config(updates: dict) -> dict:
+    with _CONFIG_LOCK:
+        cfg = load_config()
+        cfg.update(updates)
+        WORK_DIR.mkdir(parents=True, exist_ok=True)
+        tmp_cfg = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
+        with open(tmp_cfg, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=4, ensure_ascii=False)
+        tmp_cfg.replace(CONFIG_FILE)
+        return cfg
 
 
 def _migrate_legacy_programdata() -> None:
@@ -957,15 +1267,111 @@ def ensure_files_exist() -> None:
         if not file_path.exists():
             with open(file_path, "w", encoding="utf-8") as f:
                 f.write(f"# Автоматически созданный файл: {filename}\n")
+    _ensure_ip_db_file()
     _grant_work_dir_user_access()
 
 
 def resolve_udp_ports(udp_mode: str) -> tuple[str, str]:
     if udp_mode == "wide":
         return "443,19294-19344,50000-65535", "19294-19344,50000-65535"
+    if udp_mode == "extended":
+        return "443,19294-19344,50000-50500", "19294-19344,50000-50500"
     if udp_mode == "narrow":
         return "443,19294-19344,50000-50100", "19294-19344,50000-50100"
-    return "443,19294-19344,12", "19294-19344,12"
+    return "443", ""
+
+
+def _parse_strategy_tokens(strategy_str: str, resolved_sni: str) -> tuple[str, list[str]]:
+    resolved = strategy_str.replace("{fake_sni}", resolved_sni)
+    quic_mode = "default"
+    strat_parts: list[str] = []
+    for tok in resolved.split():
+        if tok.startswith("--unfit-quic="):
+            quic_mode = tok.split("=", 1)[1].strip() or "default"
+        else:
+            strat_parts.append(tok)
+    if not any(x.startswith("--payload=") for x in strat_parts):
+        strat_parts = ["--payload=tls_client_hello,http_req", *strat_parts]
+    return quic_mode, strat_parts
+
+
+def _build_discord_voice_profiles(udp_mode: str, udp_voice_filter: str, config: dict) -> list[str]:
+    if udp_mode == "disabled" or not udp_voice_filter:
+        return []
+    voice_profile = str(config.get("discord_voice_profile", "low_ping") or "low_ping")
+    if voice_profile not in DISCORD_VOICE_PROFILES:
+        voice_profile = "low_ping"
+    try:
+        rep_ovr = int(config.get("discord_voice_repeats", 0) or 0)
+    except (TypeError, ValueError):
+        rep_ovr = 0
+    try:
+        ttl_ovr = int(config.get("discord_voice_ttl", 0) or 0)
+    except (TypeError, ValueError):
+        ttl_ovr = 0
+    webrtc_all = bool(config.get("discord_webrtc_all", False))
+
+    def _ttl_suffix(default_ttl_parts: list[str]) -> list[str]:
+        if ttl_ovr == -1:
+            return []
+        if 2 <= ttl_ovr <= 20:
+            return [f"ip_ttl={ttl_ovr}"]
+        return list(default_ttl_parts)
+
+    def _rep_val(default_rep: int) -> int:
+        return rep_ovr if 1 <= rep_ovr <= 10 else default_rep
+
+    if voice_profile == "udplen_clean":
+        voice_desync = [
+            "--out-range=-n5",
+            "--payload=discord_ip_discovery,stun",
+            "--lua-desync=udplen:increment=32:min=20:max=1200:pattern=stun2",
+        ]
+    elif voice_profile == "zero_light":
+        opts = [f"blob=zero256", f"repeats={_rep_val(1)}", *_ttl_suffix(["ip_autottl=-2,2-12", "ip_ttl=5"])]
+        voice_desync = ["--out-range=-n3", "--payload=discord_ip_discovery,stun", "--lua-desync=fake:" + ":".join(opts)]
+    elif voice_profile == "balanced":
+        opts = ["blob=stun2", f"repeats={_rep_val(3)}", *_ttl_suffix(["ip_autottl=-2,2-12", "ip_ttl=6"])]
+        voice_desync = ["--out-range=-n5", "--payload=discord_ip_discovery,stun", "--lua-desync=fake:" + ":".join(opts)]
+    elif voice_profile == "anti_drop":
+        opts = ["blob=stun2", f"repeats={_rep_val(3)}", *_ttl_suffix(["ip_ttl=5"])]
+        voice_desync = ["--out-range=-n5", "--payload=discord_ip_discovery,stun", "--lua-desync=fake:" + ":".join(opts)]
+    elif voice_profile == "badsum_fake":
+        opts = ["blob=stun2", f"repeats={_rep_val(2)}", *_ttl_suffix([]), "badsum"]
+        voice_desync = ["--out-range=-n4", "--payload=discord_ip_discovery,stun", "--lua-desync=fake:" + ":".join(opts)]
+    elif voice_profile == "classic":
+        opts = ["blob=ACTIVE_DISCORD", f"repeats={_rep_val(6)}", *_ttl_suffix([])]
+        voice_desync = ["--out-range=-n5", "--payload=discord_ip_discovery,stun", "--lua-desync=fake:" + ":".join(opts)]
+    else:
+        opts = ["blob=ACTIVE_DISCORD", f"repeats={_rep_val(2)}", *_ttl_suffix(["ip_autottl=-2,2-12", "ip_ttl=5"])]
+        voice_desync = ["--out-range=-n5", "--payload=discord_ip_discovery,stun", "--lua-desync=fake:" + ":".join(opts)]
+
+    want_dtls = (voice_profile == "anti_drop" or udp_mode == "wide")
+    l7_protos = "discord,stun,dtls" if want_dtls else "discord,stun"
+    args = [
+        "--name=DiscordVoice",
+        f"--filter-udp={udp_voice_filter}",
+        "--import=i",
+    ]
+    if not webrtc_all:
+        args.append(f"--filter-l7={l7_protos}")
+    args.extend(voice_desync)
+    if want_dtls:
+        dtls_opts = ["blob=stun2", f"repeats={_rep_val(2)}", *_ttl_suffix(["ip_ttl=5"])]
+        args.extend([
+            "--out-range=-n3",
+            "--payload=dtls_client_hello",
+            "--lua-desync=fake:" + ":".join(dtls_opts),
+        ])
+    if webrtc_all:
+        w_opts = ["blob=ACTIVE_DISCORD", f"repeats={_rep_val(4)}", *_ttl_suffix(["ip_ttl=6"]), "payload=unknown"]
+        args.extend([
+            "--out-range=-n3",
+            "--payload=unknown",
+            "--lua-desync=fake:" + ":".join(w_opts),
+        ])
+    args.append("--new")
+    return args
 
 
 def _has_active_ipset_entries(path: Path) -> bool:
@@ -1055,19 +1461,16 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
     else:
         resolved_sni = fake_sni
 
-    resolved_strategy = strategy_str.replace("{fake_sni}", resolved_sni)
     udp_ports, udp_voice_filter = resolve_udp_ports(udp_mode)
-
-    quic_mode = "default"
-    strat_parts: list[str] = []
-    for tok in resolved_strategy.split():
-        if tok.startswith("--unfit-quic="):
-            quic_mode = tok.split("=", 1)[1].strip() or "default"
-        else:
-            strat_parts.append(tok)
-
-    if not any(x.startswith("--payload=") for x in strat_parts):
-        strat_parts = ["--payload=tls_client_hello,http_req", *strat_parts]
+    quic_mode, strat_parts = _parse_strategy_tokens(strategy_str, resolved_sni)
+    try:
+        ds_strat_idx = int(config.get("discord_strategy_index", 0) or 0)
+    except (TypeError, ValueError):
+        ds_strat_idx = 0
+    if 1 <= ds_strat_idx <= len(STRATEGIES):
+        _, discord_strat_parts = _parse_strategy_tokens(STRATEGIES[ds_strat_idx - 1]["args"], resolved_sni)
+    else:
+        discord_strat_parts = strat_parts
 
     engine_bin = str(get_engine_binary())
     if IS_WINDOWS:
@@ -1125,37 +1528,23 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         "--payload=quic_initial",
         *_build_quic_desync_args(quic_mode, is_general=True),
         "--new",
-        "--name=DiscordVoice",
-        f"--filter-udp={udp_voice_filter}",
-        "--filter-l7=discord,stun",
-        "--out-range=-n5",
-        "--payload=discord_ip_discovery,stun",
-        "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6",
-        "--new",
+        *_build_discord_voice_profiles(udp_mode, udp_voice_filter, config),
     ]
-    if udp_mode == "wide":
-        args.extend([
-            "--name=DiscordWebRTC",
-            f"--filter-udp={udp_voice_filter}",
-            "--import=i",
-            "--out-range=-n3",
-            "--payload=all",
-            "--lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6:payload=all",
-            "--new",
-        ])
 
     args.extend([
         "--name=DiscordMedia",
         "--filter-tcp=2053,2083,2087,2096,8443",
         "--hostlist-domains=discord.media,discord.gg,discord.com,discordapp.com,discordapp.net",
+        "--import=h",
         "--out-range=-d5",
-        *strat_parts,
+        *discord_strat_parts,
         "--new",
         "--name=DiscordCDN",
         "--filter-tcp=443",
         "--hostlist-domains=cdn.discordapp.com,media.discordapp.net,images-ext-1.discordapp.net,images-ext-2.discordapp.net,attachments.discordapp.net,discordcdn.com,discord.media,discord-attachments-uploads-prd.storage.googleapis.com",
+        "--import=h",
         "--out-range=-d5",
-        *strat_parts,
+        *discord_strat_parts,
         "--new",
         "--name=YoutubeGoogle",
         "--filter-tcp=443",
@@ -1192,6 +1581,17 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
             "--payload=unknown",
             "--lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6:payload=all",
             "--lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda:payload=all",
+            "--new",
+        ])
+
+    if 1 <= ds_strat_idx <= len(STRATEGIES):
+        args.extend([
+            "--name=DiscordGateway",
+            "--filter-tcp=80,443",
+            "--hostlist-domains=discord.com,discord.gg,discordapp.com,discordapp.net,discord.media,discord.co,discord.app,discordstatus.com,dis.gd,discord.design,discord.dev,discord.gift,discord.gifts,discord.new,discord.status,discord.store,discord-activities.com,discordactivities.com,discordapp.io,discordcdn.com,discordmerch.com,discordpartygames.com,discordsays.com,discordsez.com",
+            "--import=h",
+            "--out-range=-d5",
+            *discord_strat_parts,
             "--new",
         ])
 
@@ -2208,6 +2608,140 @@ def _valid_ips(items: object, version: int, limit: int = 2) -> list[str]:
     return out
 
 
+_IP_DB_CACHE_LOCK = threading.Lock()
+_IP_DB_CACHE_MTIME: float = -1.0
+_IP_DB_CACHE_DATA: Optional[dict] = None
+_DYN_ENDPOINT_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def _is_valid_ip_db(data: object) -> bool:
+    if not isinstance(data, dict):
+        return False
+    return bool(data.get("dns_servers")) and bool(data.get("discord_media_ips")) and bool(data.get("youtube_img_ips"))
+
+
+def _ensure_ip_db_file() -> None:
+    try:
+        LISTS_DIR.mkdir(parents=True, exist_ok=True)
+        if IP_DB_FILE.is_file():
+            try:
+                cur = json.loads(IP_DB_FILE.read_text(encoding="utf-8"))
+                if _is_valid_ip_db(cur):
+                    return
+            except Exception:
+                pass
+        IP_DB_FILE.write_text(json.dumps(BUILTIN_IP_DB, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def load_ip_db(force_reload: bool = False) -> dict:
+    global _IP_DB_CACHE_MTIME, _IP_DB_CACHE_DATA
+    with _IP_DB_CACHE_LOCK:
+        mtime = -1.0
+        try:
+            if IP_DB_FILE.is_file():
+                mtime = IP_DB_FILE.stat().st_mtime
+        except OSError:
+            mtime = -1.0
+        if not force_reload and _IP_DB_CACHE_DATA is not None and mtime == _IP_DB_CACHE_MTIME:
+            return _IP_DB_CACHE_DATA
+        merged = {k: list(v) if isinstance(v, list) else v for k, v in BUILTIN_IP_DB.items()}
+        if IP_DB_FILE.is_file():
+            try:
+                disk = json.loads(IP_DB_FILE.read_text(encoding="utf-8"))
+                if isinstance(disk, dict):
+                    for key in ("dns_servers", "discord_media_ips", "youtube_img_ips", "dbd_cloudfront_ips", "dbd_cloudflare_ips", "stun_servers"):
+                        val = disk.get(key)
+                        if isinstance(val, list) and val:
+                            merged[key] = val
+                    for meta_key in ("schema_version", "updated_at", "source"):
+                        if disk.get(meta_key) is not None:
+                            merged[meta_key] = disk[meta_key]
+            except Exception:
+                pass
+        _IP_DB_CACHE_MTIME = mtime
+        _IP_DB_CACHE_DATA = merged
+        return merged
+
+
+def sync_ip_db_from_github(timeout: float = 8.0) -> tuple[bool, str, dict]:
+    LISTS_DIR.mkdir(parents=True, exist_ok=True)
+    ctx = ssl.create_default_context()
+    last_err = ""
+    raw_bytes: Optional[bytes] = None
+    for url in IP_DB_REMOTE_URLS:
+        for use_pinned in (True, False):
+            try:
+                opener = urllib.request.build_opener(_PinnedGitHubHandler(context=ctx)) if (use_pinned and "raw.githubusercontent.com" in url) else urllib.request.build_opener()
+                req = urllib.request.Request(url, headers={"User-Agent": f"Unfit-Zapret/{APP_VERSION}"})
+                with opener.open(req, timeout=timeout) as resp:
+                    candidate = resp.read()
+                parsed = json.loads(candidate.decode("utf-8", errors="ignore"))
+                if _is_valid_ip_db(parsed):
+                    raw_bytes = candidate
+                    break
+            except Exception as e:
+                last_err = str(e)
+        if raw_bytes is not None:
+            break
+
+    if raw_bytes is None:
+        tmp_dl = IP_DB_FILE.with_name(IP_DB_FILE.name + ".dl.tmp")
+        for url in IP_DB_REMOTE_URLS:
+            try:
+                tmp_dl.unlink(missing_ok=True)
+                res = subprocess.run(
+                    [CURL_EXE, "-fL", "--silent", "--show-error", "--max-time", str(int(max(4, timeout))), "-o", str(tmp_dl), url],
+                    capture_output=True,
+                    creationflags=CREATE_NO_WINDOW if IS_WINDOWS else 0,
+                    timeout=int(max(6, timeout + 3)),
+                )
+                if res.returncode == 0 and tmp_dl.is_file():
+                    candidate = tmp_dl.read_bytes()
+                    parsed = json.loads(candidate.decode("utf-8", errors="ignore"))
+                    if _is_valid_ip_db(parsed):
+                        raw_bytes = candidate
+                        break
+            except Exception as e:
+                last_err = str(e)
+            finally:
+                tmp_dl.unlink(missing_ok=True)
+
+    if raw_bytes is None:
+        return False, f"Не удалось загрузить БД IP с GitHub: {last_err or 'нет доступа'}", load_ip_db()
+
+    try:
+        parsed_final = json.loads(raw_bytes.decode("utf-8"))
+        tmp_write = IP_DB_FILE.with_name(IP_DB_FILE.name + ".tmp")
+        tmp_write.write_text(json.dumps(parsed_final, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp_write.replace(IP_DB_FILE)
+        db = load_ip_db(force_reload=True)
+        return (
+            True,
+            f"БД IP обновлена с GitHub ({len(db.get('discord_media_ips', []))} Discord, "
+            f"{len(db.get('youtube_img_ips', []))} YouTube, {len(db.get('dns_servers', []))} DNS)",
+            db,
+        )
+    except Exception as e:
+        return False, f"Ошибка сохранения БД IP: {e}", load_ip_db()
+
+
+def get_dns_providers() -> list[dict]:
+    db = load_ip_db()
+    items = [dict(item) for item in (db.get("dns_servers") or []) if isinstance(item, dict) and item.get("id")]
+    items.sort(key=lambda x: int(x.get("priority", 100)))
+    return items
+
+
+def get_dns_provider_by_id(provider_id: str) -> Optional[dict]:
+    pid = str(provider_id or "").strip()
+    for item in get_dns_providers():
+        if item.get("id") == pid:
+            return item
+    return None
+
+
 def fetch_dns_ai_endpoints(timeout: int = 8) -> dict:
     opener = urllib.request.build_opener(_PinnedGitHubHandler(context=ssl.create_default_context()))
     for url in DNS_AI_MANIFESTS:
@@ -2230,6 +2764,30 @@ def fetch_dns_ai_endpoints(timeout: int = 8) -> dict:
     }
 
 
+def _resolve_provider_endpoints(provider: dict, allow_network: bool = True) -> tuple[list[str], list[str], list[str]]:
+    v4 = [str(ip).strip() for ip in (provider.get("ipv4") or []) if str(ip).strip()]
+    v6 = [str(ip).strip() for ip in (provider.get("ipv6") or []) if str(ip).strip()]
+    retired: list[str] = []
+    manifests = provider.get("dynamic_manifests") or []
+    pid = str(provider.get("id") or "")
+    if manifests and allow_network:
+        now = time.monotonic()
+        cached = _DYN_ENDPOINT_CACHE.get(pid)
+        if cached and (now - cached[0]) < 600.0:
+            ep = cached[1]
+        elif pid == "dns_ai":
+            ep = fetch_dns_ai_endpoints(timeout=4)
+            _DYN_ENDPOINT_CACHE[pid] = (now, ep)
+        else:
+            ep = {"v4": v4, "v6": v6, "retired": []}
+        if ep.get("v4"):
+            v4 = list(ep["v4"])
+        if ep.get("v6"):
+            v6 = list(ep["v6"])
+        retired = list(ep.get("retired") or [])
+    return v4, v6, retired
+
+
 def get_windows_build_number() -> int:
     if not IS_WINDOWS:
         return 0
@@ -2241,82 +2799,377 @@ def get_windows_build_number() -> int:
         return 0
 
 
-def _load_dns_ai_known_ips() -> list[str]:
-    ips = list(DNS_AI_BUILTIN_V4)
-    if DNS_AI_STATE_FILE.exists():
-        try:
-            st = json.loads(DNS_AI_STATE_FILE.read_text(encoding="utf-8"))
-            for ip in st.get("v4") or []:
-                if ip not in ips:
-                    ips.append(str(ip))
-        except Exception:
-            pass
-    return ips
+def _load_dns_state_file() -> dict:
+    merged = {
+        "active_provider": "",
+        "active_template": "",
+        "active_v4": [],
+        "active_v6": [],
+        "all_applied_v4": [],
+        "all_applied_v6": [],
+        "retired": [],
+    }
+    for path in (DNS_AI_STATE_FILE, DNS_STATE_FILE):
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    for k in ("v4", "active_v4", "all_applied_v4"):
+                        for ip in data.get(k) or []:
+                            s = str(ip).strip()
+                            if s and s not in merged["all_applied_v4"]:
+                                merged["all_applied_v4"].append(s)
+                    for k in ("v6", "active_v6", "all_applied_v6"):
+                        for ip in data.get(k) or []:
+                            s = str(ip).strip()
+                            if s and s not in merged["all_applied_v6"]:
+                                merged["all_applied_v6"].append(s)
+                    for ip in data.get("retired") or []:
+                        s = str(ip).strip()
+                        if s and s not in merged["retired"]:
+                            merged["retired"].append(s)
+                    if path == DNS_STATE_FILE:
+                        if data.get("active_provider"):
+                            merged["active_provider"] = str(data["active_provider"])
+                        if data.get("active_template"):
+                            merged["active_template"] = str(data["active_template"])
+                        if data.get("active_v4"):
+                            merged["active_v4"] = [str(x) for x in data["active_v4"]]
+                        if data.get("active_v6"):
+                            merged["active_v6"] = [str(x) for x in data["active_v6"]]
+            except Exception:
+                pass
+    return merged
 
 
-def _save_dns_ai_state(v4: list[str], v6: list[str], retired: list[str]) -> None:
+def _save_dns_state_file(
+    provider_id: str,
+    template: str,
+    v4: list[str],
+    v6: list[str],
+    retired: list[str],
+) -> None:
+    cur = _load_dns_state_file()
+    for ip in v4:
+        if ip not in cur["all_applied_v4"]:
+            cur["all_applied_v4"].append(ip)
+    for ip in v6:
+        if ip not in cur["all_applied_v6"]:
+            cur["all_applied_v6"].append(ip)
+    for ip in retired:
+        if ip not in cur["retired"]:
+            cur["retired"].append(ip)
+    cur["active_provider"] = provider_id
+    cur["active_template"] = template
+    cur["active_v4"] = list(v4)
+    cur["active_v6"] = list(v6)
     try:
         WORK_DIR.mkdir(parents=True, exist_ok=True)
-        DNS_AI_STATE_FILE.write_text(
-            json.dumps({"v4": v4, "v6": v6, "retired": retired}, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        DNS_STATE_FILE.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+        if provider_id == "dns_ai":
+            DNS_AI_STATE_FILE.write_text(
+                json.dumps({"v4": v4, "v6": v6, "retired": retired}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
     except OSError:
         pass
 
 
-def get_dns_ai_status() -> dict:
-    if IS_WINDOWS:
-        build = get_windows_build_number()
-        if build >= 22000:
-            known_v4 = set(_load_dns_ai_known_ips())
-            base_key = r"SYSTEM\CurrentControlSet\Services\Dnscache\InterfaceSpecificParameters"
-            enabled = False
-            try:
-                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base_key) as root_k:
-                    cnt = winreg.QueryInfoKey(root_k)[0]
-                    for i in range(cnt):
-                        guid = winreg.EnumKey(root_k, i)
-                        ns_tokens: set[str] = set()
-                        try:
-                            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{guid}") as ik:
-                                ns_val, _ = winreg.QueryValueEx(ik, "NameServer")
-                                ns_tokens = {p.strip() for p in re.split(r"[\s,;]+", str(ns_val)) if p.strip()}
-                        except OSError:
-                            pass
-                        for ip in known_v4:
-                            if ip not in ns_tokens:
-                                continue
-                            try:
-                                with winreg.OpenKey(root_k, rf"{guid}\DohInterfaceSettings\Doh\{ip}") as dk:
-                                    flags, _ = winreg.QueryValueEx(dk, "DohFlags")
-                                    if int(flags) & 1:
-                                        enabled = True
-                                        break
-                            except OSError:
-                                continue
-                        if enabled:
-                            break
-            except OSError:
-                pass
-            return {"enabled": enabled, "mode": "Win11 DoH", "template": DNS_AI_TEMPLATE, "build": build}
+def _collect_all_known_dns_ips() -> tuple[list[str], list[str]]:
+    all_v4: list[str] = list(DNS_AI_BUILTIN_V4)
+    all_v6: list[str] = list(DNS_AI_BUILTIN_V6)
+    for prov in get_dns_providers():
+        for ip in prov.get("ipv4") or []:
+            s = str(ip).strip()
+            if s and s not in all_v4:
+                all_v4.append(s)
+        for ip in prov.get("ipv6") or []:
+            s = str(ip).strip()
+            if s and s not in all_v6:
+                all_v6.append(s)
+    st = _load_dns_state_file()
+    for ip in st["all_applied_v4"]:
+        if ip not in all_v4:
+            all_v4.append(ip)
+    for ip in st["all_applied_v6"]:
+        if ip not in all_v6:
+            all_v6.append(ip)
+    for raw in st["retired"] + list(DNS_AI_RETIRED):
+        s = str(raw).strip()
+        if not s:
+            continue
+        if ":" in s:
+            if s not in all_v6:
+                all_v6.append(s)
+        elif s not in all_v4:
+            all_v4.append(s)
+    return all_v4, all_v6
 
-        exe_pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DNS-AI" / "DNS-AI.exe"
-        svc_exists = False
+
+def _build_dns_wire_query(domain: str) -> tuple[int, bytes]:
+    txid = random.randint(1, 65534)
+    header = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0)
+    labels = bytearray()
+    for part in domain.strip(".").split("."):
+        b = part.encode("idna")[:63]
+        labels.append(len(b))
+        labels.extend(b)
+    labels.append(0)
+    question = bytes(labels) + struct.pack("!HH", 1, 1)
+    return txid, header + question
+
+
+def _skip_dns_name(buf: bytes, offset: int) -> int:
+    n = len(buf)
+    pos = offset
+    jumps = 0
+    while pos < n and jumps < 32:
+        length = buf[pos]
+        if length == 0:
+            return pos + 1
+        if (length & 0xC0) == 0xC0:
+            if pos + 1 >= n:
+                return n
+            return pos + 2
+        pos += 1 + length
+        jumps += 1
+    return n
+
+
+def _is_poisoned_public_ipv4(ip_str: str) -> bool:
+    try:
+        addr = ipaddress.IPv4Address(ip_str)
+        return (
+            addr.is_unspecified
+            or addr.is_loopback
+            or addr.is_private
+            or addr.is_link_local
+            or addr.is_multicast
+            or str(addr).startswith("100.64.")
+        )
+    except ValueError:
+        return True
+
+
+def _parse_dns_wire_a_records(data: bytes, expected_txid: Optional[int] = None) -> tuple[bool, list[str], str]:
+    if not data or len(data) < 12:
+        return False, [], "Короткий DNS-ответ"
+    txid, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", data[:12])
+    if expected_txid is not None and txid != expected_txid:
+        return False, [], "Несовпадение DNS txid"
+    if (flags & 0x8000) == 0:
+        return False, [], "Пакет не является DNS-ответом"
+    rcode = flags & 0x000F
+    if rcode != 0:
+        return False, [], f"DNS RCODE={rcode}"
+    pos = 12
+    for _ in range(qdcount):
+        pos = _skip_dns_name(data, pos)
+        pos += 4
+        if pos > len(data):
+            return False, [], "Битый вопрос DNS"
+    ips: list[str] = []
+    for _ in range(ancount):
+        if pos >= len(data):
+            break
+        pos = _skip_dns_name(data, pos)
+        if pos + 10 > len(data):
+            break
+        rtype, rclass, _, rdlen = struct.unpack("!HHIH", data[pos:pos + 10])
+        pos += 10
+        if pos + rdlen > len(data):
+            break
+        rdata = data[pos:pos + rdlen]
+        pos += rdlen
+        if rtype == 1 and rclass == 1 and rdlen == 4:
+            ip_str = socket.inet_ntop(socket.AF_INET, rdata)
+            if _is_poisoned_public_ipv4(ip_str):
+                return False, [], f"Подмена DNS IP ({ip_str})"
+            ips.append(ip_str)
+    if not ips:
+        return False, [], "Пустой DNS A-ответ"
+    return True, ips, ""
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host: str, connect_ip: str, port: int = 443, timeout: float = 3.0, context: Optional[ssl.SSLContext] = None):
+        self._connect_ip = connect_ip
+        super().__init__(host, port=port, timeout=timeout, context=context)
+
+    def connect(self):
+        sock = socket.create_connection((self._connect_ip, self.port), self.timeout, self.source_address)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _probe_h2_alpn_fallback(ip: str, doh_host: str, timeout: float) -> tuple[bool, int, str]:
+    ctx = ssl.create_default_context()
+    ctx.set_alpn_protocols(["h2", "http/1.1"])
+    t0 = time.monotonic()
+    try:
+        with socket.create_connection((ip, 443), timeout=timeout) as raw:
+            raw.settimeout(timeout)
+            with ctx.wrap_socket(raw, server_hostname=doh_host) as ss:
+                proto = ss.selected_alpn_protocol()
+                ms = int((time.monotonic() - t0) * 1000)
+                if proto == "h2":
+                    return True, ms, ""
+                return False, 0, f"ALPN={proto or 'none'}"
+    except Exception as e:
+        return False, 0, str(e)
+
+
+def _probe_single_doh_ip(ip: str, doh_template: str, doh_host: str, wire_q: bytes, txid: int, timeout: float) -> tuple[bool, int, list[str], str, bool]:
+    started = time.monotonic()
+    after_scheme = doh_template.split("://", 1)[1] if "://" in doh_template else doh_template
+    path = "/" + after_scheme.split("/", 1)[1] if "/" in after_scheme else "/dns-query"
+    ctx = ssl.create_default_context()
+    http_status = 0
+    err_msg = ""
+    try:
+        conn = _PinnedHTTPSConnection(doh_host, ip, port=443, timeout=timeout, context=ctx)
+        conn.request(
+            "POST",
+            path,
+            body=wire_q,
+            headers={
+                "Host": doh_host,
+                "Content-Type": "application/dns-message",
+                "Accept": "application/dns-message",
+                "Connection": "close",
+            },
+        )
+        resp = conn.getresponse()
+        http_status = resp.status
+        body = resp.read(2048)
+        conn.close()
+        if http_status == 200:
+            ok, ans, err = _parse_dns_wire_a_records(body, expected_txid=txid)
+            return ok, int((time.monotonic() - started) * 1000), ans, err, ok
+    except Exception as e:
+        err_msg = str(e)
+        if http_status == 0:
+            return False, 0, [], err_msg, False
+
+    # Повтор через curl --http2 или ALPN h2-зонд для HTTP/2-only DoH серверов
+    if http_status in (400, 405, 415, 426, 505):
         try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\DNS-AI"):
-                svc_exists = True
-        except OSError:
+            started_c = time.monotonic()
+            res = subprocess.run(
+                [
+                    CURL_EXE, "-4", "--http2", "--noproxy", "*",
+                    "--resolve", f"{doh_host}:443:{ip}",
+                    "-s", "--max-time", str(max(2, int(round(timeout)))),
+                    "-H", "accept: application/dns-message",
+                    "-H", "content-type: application/dns-message",
+                    "--data-binary", "@-",
+                    doh_template,
+                ],
+                input=wire_q,
+                capture_output=True,
+                creationflags=CREATE_NO_WINDOW if IS_WINDOWS else 0,
+                timeout=max(3.0, timeout + 1.5),
+            )
+            if res.returncode == 0 and res.stdout:
+                ok, ans, err = _parse_dns_wire_a_records(res.stdout, expected_txid=txid)
+                return ok, int((time.monotonic() - started_c) * 1000), ans, err, ok
+        except Exception:
             pass
-        return {"enabled": svc_exists and exe_pf.exists(), "mode": "DNS-AI Client", "template": DNS_AI_TEMPLATE, "build": build}
+        if http_status in (426, 505):
+            ok_h2, ms_h2, err_h2 = _probe_h2_alpn_fallback(ip, doh_host, timeout=min(timeout, 2.5))
+            if ok_h2:
+                return True, max(ms_h2, int((time.monotonic() - started) * 1000)), [], "", False
+            return False, 0, [], err_h2 or f"HTTP {http_status}", False
+    return False, 0, [], err_msg or f"HTTP {http_status}", False
 
-    resolved_dropin = Path("/etc/systemd/resolved.conf.d/dns-ai.conf")
-    stubby_cfg = Path("/etc/stubby/stubby.yml")
-    if resolved_dropin.is_file():
-        return {"enabled": True, "mode": "DoT (resolved)", "template": DNS_AI_TLS_HOST, "build": 0}
-    if stubby_cfg.is_file() and "DNS-AI" in stubby_cfg.read_text(encoding="utf-8", errors="ignore"):
-        return {"enabled": True, "mode": "DoT (stubby)", "template": DNS_AI_TLS_HOST, "build": 0}
-    return {"enabled": False, "mode": "DoT", "template": DNS_AI_TLS_HOST, "build": 0}
+
+def _probe_dot_handshake(ip: str, dot_host: str, timeout: float) -> bool:
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((ip, 853), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            with ctx.wrap_socket(sock, server_hostname=dot_host):
+                return True
+    except OSError:
+        return False
+
+
+def probe_dns_provider(provider: dict, test_domain: str = "discord.com", timeout: float = 3.0) -> dict:
+    pid = str(provider.get("id") or "")
+    name = str(provider.get("name") or pid)
+    doh_template = str(provider.get("doh_template") or "")
+    doh_host = str(provider.get("doh_host") or "")
+    dot_host = str(provider.get("dot_host") or doh_host)
+    priority = int(provider.get("priority", 100))
+
+    v4, _, _ = _resolve_provider_endpoints(provider, allow_network=True)
+    if not v4 and doh_host:
+        try:
+            v4 = [info[4][0] for info in socket.getaddrinfo(doh_host, 443, socket.AF_INET, socket.SOCK_STREAM)[:2]]
+        except OSError:
+            v4 = []
+
+    txid, wire_q = _build_dns_wire_query(test_domain)
+    working_v4: list[str] = []
+    best_ms = 99999
+    best_answers: list[str] = []
+    best_wire = False
+    last_err = "Нет IPv4 адресов"
+
+    for ip in v4[:3]:
+        ok, ms, ans, err, wire_ok = _probe_single_doh_ip(ip, doh_template, doh_host, wire_q, txid, timeout)
+        if ok:
+            working_v4.append(ip)
+            if (wire_ok and not best_wire) or (wire_ok == best_wire and ms < best_ms):
+                best_ms = ms
+                best_answers = ans
+                best_wire = wire_ok
+        elif err:
+            last_err = err
+
+    doh_ok = len(working_v4) > 0
+    dot_ok = doh_ok
+    if IS_LINUX and working_v4:
+        dot_ok = any(_probe_dot_handshake(ip, dot_host, timeout=min(timeout, 2.0)) for ip in working_v4[:2])
+
+    ok_overall = doh_ok if IS_WINDOWS else (doh_ok and dot_ok)
+    if doh_ok and not dot_ok:
+        last_err = "DoT порт 853 недоступен"
+    return {
+        "id": pid,
+        "name": name,
+        "priority": priority,
+        "ok": ok_overall,
+        "wire_ok": best_wire,
+        "doh_ok": doh_ok,
+        "dot_ok": dot_ok,
+        "latency_ms": best_ms if ok_overall else 0,
+        "working_v4": working_v4 if working_v4 else v4[:2],
+        "answers": best_answers,
+        "error": "" if ok_overall else last_err,
+        "provider": provider,
+    }
+
+
+def benchmark_all_dns_providers(timeout: float = 3.0, test_domain: str = "discord.com") -> list[dict]:
+    providers = get_dns_providers()
+    if not providers:
+        return []
+    results: list[dict] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(providers))) as pool:
+        futs = [pool.submit(probe_dns_provider, p, test_domain, timeout) for p in providers]
+        for fut in as_completed(futs):
+            try:
+                results.append(fut.result())
+            except Exception:
+                pass
+    results.sort(
+        key=lambda r: (
+            0 if r["ok"] else 1,
+            0 if r.get("wire_ok", True) else 1,
+            (r["latency_ms"] + r["priority"] * 0.4) if r["ok"] else 999999,
+        )
+    )
+    return results
 
 
 def _ps_array_literal(items: list[str]) -> str:
@@ -2325,9 +3178,9 @@ def _ps_array_literal(items: list[str]) -> str:
     return "@(" + ", ".join(_ps_quote(x) for x in items) + ")"
 
 
-def _build_win11_enable_ps(v4: list[str], v6: list[str]) -> str:
+def _build_win11_enable_ps(template: str, v4: list[str], v6: list[str]) -> str:
     return (
-        f"$Template = {_ps_quote(DNS_AI_TEMPLATE)}\n"
+        f"$Template = {_ps_quote(template)}\n"
         f"$V4 = {_ps_array_literal(v4)}\n"
         f"$V6 = {_ps_array_literal(v6)}\n"
         "$DohKey = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\InterfaceSpecificParameters'\n"
@@ -2346,10 +3199,10 @@ def _build_win11_enable_ps(v4: list[str], v6: list[str]) -> str:
         "    $hasV6 = $false\n"
         "    $b = Get-NetAdapterBinding -Name $a.Name -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue\n"
         "    if ($b -and $b.Enabled) { $hasV6 = $true }\n"
+        "    Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses\n"
         "    $servers = if ($hasV6 -and $V6.Count -gt 0) { @($V4 + $V6) } else { @($V4) }\n"
         "    Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $servers\n"
-        "    $sets = @(@{ Fam = 'Doh'; Ips = $V4 })\n"
-        "    if ($hasV6 -and $V6.Count -gt 0) { $sets += @{ Fam = 'Doh6'; Ips = $V6 } }\n"
+        "    $sets = @(@{ Fam = 'Doh'; Ips = $V4 }, @{ Fam = 'Doh6'; Ips = $(if ($hasV6) { $V6 } else { @() }) })\n"
         "    foreach ($s in $sets) {\n"
         "        $k = Join-Path $DohKey (\"{0}\\DohInterfaceSettings\\{1}\" -f $a.InterfaceGuid, $s.Fam)\n"
         "        if (Test-Path $k) {\n"
@@ -2378,7 +3231,10 @@ def _build_win11_disable_ps(ours: list[str]) -> str:
         "$names = @()\n"
         "foreach ($a in $adapters) {\n"
         "    $touched = $false\n"
-        "    if ($a.Status -eq 'Up') {\n"
+        "    $curDns = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ServerAddresses))\n"
+        "    $hasOurs = $false\n"
+        "    foreach ($d in $curDns) { if ($Ours -contains $d) { $hasOurs = $true; break } }\n"
+        "    if ($a.Status -eq 'Up' -or $hasOurs) {\n"
         "        Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses\n"
         "        $touched = $true\n"
         "    }\n"
@@ -2397,6 +3253,48 @@ def _build_win11_disable_ps(ours: list[str]) -> str:
         "foreach ($ip in $Ours) {\n"
         "    if (Get-DnsClientDohServerAddress -ServerAddress $ip -ErrorAction SilentlyContinue) {\n"
         "        Remove-DnsClientDohServerAddress -ServerAddress $ip -ErrorAction SilentlyContinue\n"
+        "    }\n"
+        "}\n"
+        "Clear-DnsClientCache\n"
+        "Write-Output ($names -join ', ')\n"
+    )
+
+
+def _build_win10_enable_ps(v4: list[str], v6: list[str]) -> str:
+    return (
+        f"$V4 = {_ps_array_literal(v4)}\n"
+        f"$V6 = {_ps_array_literal(v6)}\n"
+        "$SkipName = 'Hyper-V|VMware|VirtualBox|WSL|vEthernet|TAP|WireGuard|Wintun|Tailscale|ZeroTier|Amnezia|OpenVPN|Loopback|Virtual'\n"
+        "$adapters = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and -not $_.Virtual -and $_.Name -notmatch $SkipName -and $_.InterfaceDescription -notmatch $SkipName })\n"
+        "if ($adapters.Count -eq 0) { throw 'Не найдено активных физических сетевых адаптеров' }\n"
+        "$names = @()\n"
+        "foreach ($a in $adapters) {\n"
+        "    $hasV6 = $false\n"
+        "    $b = Get-NetAdapterBinding -Name $a.Name -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue\n"
+        "    if ($b -and $b.Enabled) { $hasV6 = $true }\n"
+        "    Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses\n"
+        "    $servers = if ($hasV6 -and $V6.Count -gt 0) { @($V4 + $V6) } else { @($V4) }\n"
+        "    Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $servers\n"
+        "    $names += $a.Name\n"
+        "}\n"
+        "Clear-DnsClientCache\n"
+        "Write-Output ($names -join ', ')\n"
+    )
+
+
+def _build_win10_disable_ps(ours: list[str]) -> str:
+    return (
+        f"$Ours = {_ps_array_literal(ours)}\n"
+        "$SkipName = 'Hyper-V|VMware|VirtualBox|WSL|vEthernet|TAP|WireGuard|Wintun|Tailscale|ZeroTier|Amnezia|OpenVPN|Loopback|Virtual'\n"
+        "$adapters = @(Get-NetAdapter | Where-Object { -not $_.Virtual -and $_.Name -notmatch $SkipName -and $_.InterfaceDescription -notmatch $SkipName })\n"
+        "$names = @()\n"
+        "foreach ($a in $adapters) {\n"
+        "    $curDns = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ServerAddresses))\n"
+        "    $hasOurs = $false\n"
+        "    foreach ($d in $curDns) { if ($Ours -contains $d) { $hasOurs = $true; break } }\n"
+        "    if ($a.Status -eq 'Up' -or $hasOurs) {\n"
+        "        Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses\n"
+        "        $names += $a.Name\n"
         "    }\n"
         "}\n"
         "Clear-DnsClientCache\n"
@@ -2426,76 +3324,271 @@ def _download_dns_ai_exe(dst: Path) -> tuple[bool, str]:
         return False, str(e)
 
 
-def _check_dns_ai_reachable(ips: list[str], timeout: float = 4.0) -> bool:
-    ctx = ssl.create_default_context()
-    for ip in ips:
+def _detect_provider_for_ips(ips: list[str], state: dict) -> Optional[dict]:
+    ip_set = set(ips)
+    preferred = state.get("active_provider") or ""
+    providers = get_dns_providers()
+    if preferred:
+        p_pref = get_dns_provider_by_id(preferred)
+        pref_ips = set(p_pref.get("ipv4") or []) if p_pref else set()
+        if state.get("active_v4"):
+            pref_ips |= set(state["active_v4"])
+        if p_pref and (pref_ips & ip_set):
+            return p_pref
+    for p in providers:
+        if set(p.get("ipv4") or []) & ip_set:
+            return p
+    return None
+
+
+DNS_OP_LOCK = threading.Lock()
+_DNS_STATE_LOCK = threading.Lock()
+_dns_generation = 0
+DNS_FAILOVER_THRESHOLD = 2
+DNS_FAILOVER_COOLDOWN_SEC = 90.0
+DNS_PROVIDER_QUARANTINE_SEC = 600.0
+_dns_watchdog_state = {
+    "consec_failures": 0,
+    "last_switch_ts": 0.0,
+    "quarantine_until": {},
+    "last_check_ts": 0.0,
+    "last_status": "idle",
+    "last_latency_ms": 0,
+    "last_event": "",
+}
+
+
+def get_dns_watchdog_snapshot() -> dict:
+    with _DNS_STATE_LOCK:
+        return {
+            "consec_failures": _dns_watchdog_state["consec_failures"],
+            "last_switch_ts": _dns_watchdog_state["last_switch_ts"],
+            "last_check_ts": _dns_watchdog_state["last_check_ts"],
+            "last_status": _dns_watchdog_state["last_status"],
+            "last_latency_ms": _dns_watchdog_state["last_latency_ms"],
+            "last_event": _dns_watchdog_state["last_event"],
+            "quarantined": [k for k, v in _dns_watchdog_state["quarantine_until"].items() if v > time.monotonic()],
+        }
+
+
+def get_dns_status() -> dict:
+    cfg = load_config()
+    state = _load_dns_state_file()
+    watchdog = get_dns_watchdog_snapshot()
+    if IS_WINDOWS:
+        build = get_windows_build_number()
+        all_v4, _ = _collect_all_known_dns_ips()
+        known_v4 = set(all_v4)
+        matched_v4: list[str] = []
+        if build >= 22000:
+            base_key = r"SYSTEM\CurrentControlSet\Services\Dnscache\InterfaceSpecificParameters"
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base_key) as root_k:
+                    cnt = winreg.QueryInfoKey(root_k)[0]
+                    for i in range(cnt):
+                        guid = winreg.EnumKey(root_k, i)
+                        ns_tokens: list[str] = []
+                        try:
+                            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{guid}") as ik:
+                                ns_val, _ = winreg.QueryValueEx(ik, "NameServer")
+                                ns_tokens = [p.strip() for p in re.split(r"[\s,;]+", str(ns_val)) if p.strip()]
+                        except OSError:
+                            pass
+                        for ip in ns_tokens:
+                            if ip not in known_v4:
+                                continue
+                            try:
+                                with winreg.OpenKey(root_k, rf"{guid}\DohInterfaceSettings\Doh\{ip}") as dk:
+                                    flags, _ = winreg.QueryValueEx(dk, "DohFlags")
+                                    if int(flags) & 1:
+                                        matched_v4.append(ip)
+                            except OSError:
+                                continue
+                        if matched_v4:
+                            break
+            except OSError:
+                pass
+            prov = _detect_provider_for_ips(matched_v4, state) if matched_v4 else None
+            pid = prov["id"] if prov else (state.get("active_provider") if matched_v4 else "")
+            pname = prov["name"] if prov else ("Сторонний/Custom DoH" if matched_v4 else "")
+            tpl = (prov.get("doh_template") if prov else state.get("active_template")) or ""
+            return {
+                "enabled": bool(matched_v4),
+                "provider_id": pid,
+                "provider_name": pname,
+                "mode": "Win11 DoH",
+                "template": tpl,
+                "build": build,
+                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "dns_mode": cfg.get("dns_mode", "auto"),
+                "watchdog": watchdog,
+            }
+
+        # Windows 10: сначала проверяем IP на активном/любом интерфейсе, затем службу DNS-AI
         try:
-            with socket.create_connection((ip, 443), timeout=timeout) as raw:
-                with ctx.wrap_socket(raw, server_hostname=DNS_AI_TLS_HOST):
-                    return True
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces") as if_root:
+                for i in range(winreg.QueryInfoKey(if_root)[0]):
+                    guid = winreg.EnumKey(if_root, i)
+                    try:
+                        with winreg.OpenKey(if_root, guid) as ik:
+                            ns_val, _ = winreg.QueryValueEx(ik, "NameServer")
+                            toks = [p.strip() for p in re.split(r"[\s,;]+", str(ns_val)) if p.strip()]
+                            hits = [t for t in toks if t in known_v4]
+                            if hits:
+                                matched_v4 = hits
+                                break
+                    except OSError:
+                        continue
         except OSError:
-            continue
-    return False
+            pass
+        if matched_v4:
+            prov = _detect_provider_for_ips(matched_v4, state)
+            return {
+                "enabled": True,
+                "provider_id": prov["id"] if prov else cfg.get("dns_active_provider", ""),
+                "provider_name": prov["name"] if prov else "DNS",
+                "mode": "Win10 DNS",
+                "template": (prov.get("doh_template") if prov else "") or "",
+                "build": build,
+                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "dns_mode": cfg.get("dns_mode", "auto"),
+                "watchdog": watchdog,
+            }
+        exe_pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DNS-AI" / "DNS-AI.exe"
+        svc_exists = False
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\DNS-AI"):
+                svc_exists = True
+        except OSError:
+            pass
+        if svc_exists and exe_pf.exists():
+            return {
+                "enabled": True,
+                "provider_id": "dns_ai",
+                "provider_name": "DNS-AI",
+                "mode": "DNS-AI Client",
+                "template": DNS_AI_TEMPLATE,
+                "build": build,
+                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "dns_mode": cfg.get("dns_mode", "auto"),
+                "watchdog": watchdog,
+            }
+        return {
+            "enabled": False,
+            "provider_id": "",
+            "provider_name": "",
+            "mode": "Win10 DNS",
+            "template": "",
+            "build": build,
+            "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+            "dns_mode": cfg.get("dns_mode", "auto"),
+            "watchdog": watchdog,
+        }
+
+    for dropin in (Path("/etc/systemd/resolved.conf.d/unfit-dns.conf"), Path("/etc/systemd/resolved.conf.d/dns-ai.conf")):
+        if dropin.is_file():
+            txt = dropin.read_text(encoding="utf-8", errors="ignore")
+            m_pid = re.search(r"#\s*Unfit-DNS:\s*(\S+)", txt)
+            pid = m_pid.group(1) if m_pid else ("dns_ai" if dropin.name == "dns-ai.conf" else "")
+            prov = get_dns_provider_by_id(pid) if pid else None
+            return {
+                "enabled": True,
+                "provider_id": pid,
+                "provider_name": prov["name"] if prov else "systemd-resolved",
+                "mode": "DoT (resolved)",
+                "template": (prov.get("dot_host") if prov else DNS_AI_TLS_HOST) or "",
+                "build": 0,
+                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "dns_mode": cfg.get("dns_mode", "auto"),
+                "watchdog": watchdog,
+            }
+    return {
+        "enabled": False,
+        "provider_id": "",
+        "provider_name": "",
+        "mode": "DoT",
+        "template": "",
+        "build": 0,
+        "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+        "dns_mode": cfg.get("dns_mode", "auto"),
+        "watchdog": watchdog,
+    }
 
 
-def enable_dns_ai() -> tuple[bool, str]:
-    ensure_files_exist()
-    ep = fetch_dns_ai_endpoints()
-    v4, v6, retired = ep["v4"], ep["v6"], ep["retired"]
-    if not _check_dns_ai_reachable(v4):
-        return False, "Серверы dns.dns-ai.ru сейчас недоступны по TLS:443 — системный DNS не изменён, чтобы не потерять доступ к сети."
-    _save_dns_ai_state(v4, v6, retired)
+def _apply_os_dns(provider: dict, v4: list[str], v6: list[str]) -> tuple[bool, str]:
+    pid = str(provider.get("id") or "")
+    pname = str(provider.get("name") or pid)
+    doh_template = str(provider.get("doh_template") or "")
+    dot_host = str(provider.get("dot_host") or provider.get("doh_host") or "")
 
     if IS_WINDOWS:
         if not is_admin():
-            return False, "Нужны права Администратора для настройки DNS-AI"
+            return False, "Нужны права Администратора для настройки DNS"
         build = get_windows_build_number()
         if build >= 22000:
-            rc, out, err = _run_powershell(_build_win11_enable_ps(v4, v6), timeout=30)
+            rc, out, err = _run_powershell(_build_win11_enable_ps(doh_template, v4, v6), timeout=30)
             if rc == 0:
-                return True, f"DNS-AI (Win11 DoH) включён для: {out or 'активных адаптеров'}. Проверьте dns-ai.ru/ip"
-            return False, f"Ошибка настройки Win11 DoH: {err or out or rc}"
+                return True, f"DNS «{pname}» (Win11 DoH) включён для: {out or 'активных адаптеров'}"
+            return False, f"Ошибка настройки Win11 DoH ({pname}): {err or out or rc}"
 
-        exe_pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DNS-AI" / "DNS-AI.exe"
-        exe_tmp = WORK_DIR / "DNS-AI-installer.exe"
-        runner = exe_pf if exe_pf.is_file() else exe_tmp
-        if not runner.is_file():
-            ok_dl, err_dl = _download_dns_ai_exe(exe_tmp)
-            if not ok_dl:
-                return False, f"Не удалось скачать DNS-AI.exe: {err_dl}"
-            runner = exe_tmp
-        try:
-            res = subprocess.run(
-                [str(runner), "setup"],
-                capture_output=True,
-                creationflags=CREATE_NO_WINDOW,
-                stdin=subprocess.DEVNULL,
-                timeout=45,
-            )
-            if res.returncode == 0:
-                return True, "Клиент DNS-AI установлен и запущен для Windows 10"
-            msg = (res.stderr or res.stdout or b"").decode("utf-8", errors="ignore").strip()
-            return False, f"DNS-AI setup завершился с кодом {res.returncode}: {msg}"
-        except Exception as e:
-            return False, f"Ошибка запуска DNS-AI.exe: {e}"
+        if pid == "dns_ai":
+            exe_pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DNS-AI" / "DNS-AI.exe"
+            exe_tmp = WORK_DIR / "DNS-AI-installer.exe"
+            runner = exe_pf if exe_pf.is_file() else exe_tmp
+            if not runner.is_file():
+                ok_dl, err_dl = _download_dns_ai_exe(exe_tmp)
+                if not ok_dl:
+                    return False, f"Не удалось скачать DNS-AI.exe: {err_dl}"
+                runner = exe_tmp
+            try:
+                res = subprocess.run(
+                    [str(runner), "setup"],
+                    capture_output=True,
+                    creationflags=CREATE_NO_WINDOW,
+                    stdin=subprocess.DEVNULL,
+                    timeout=45,
+                )
+                if res.returncode == 0:
+                    return True, "Клиент DNS-AI (Win10 DoH) установлен и запущен"
+                msg = (res.stderr or res.stdout or b"").decode("utf-8", errors="ignore").strip()
+                return False, f"DNS-AI setup завершился с кодом {res.returncode}: {msg}"
+            except Exception as e:
+                return False, f"Ошибка запуска DNS-AI.exe: {e}"
 
-    # Linux DoT через systemd-resolved + NetworkManager
+        else:
+            exe_pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DNS-AI" / "DNS-AI.exe"
+            exe_tmp = WORK_DIR / "DNS-AI-installer.exe"
+            runner = exe_pf if exe_pf.is_file() else exe_tmp
+            if runner.is_file():
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\DNS-AI"):
+                        subprocess.run([str(runner), "remove"], capture_output=True, creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL, timeout=30)
+                except OSError:
+                    pass
+
+        rc, out, err = _run_powershell(_build_win10_enable_ps(v4, v6), timeout=30)
+        if rc == 0:
+            return True, f"DNS «{pname}» (Win10 IP) включён для: {out or 'активных адаптеров'}"
+        return False, f"Ошибка настройки Win10 DNS ({pname}): {err or out or rc}"
+
     if not is_admin():
         return False, "Требуются права root для настройки systemd-resolved"
     state_dir = Path("/etc/dns-ai")
-    dropin = Path("/etc/systemd/resolved.conf.d/dns-ai.conf")
+    dropin = Path("/etc/systemd/resolved.conf.d/unfit-dns.conf")
+    legacy_dropin = Path("/etc/systemd/resolved.conf.d/dns-ai.conf")
     resolv = Path("/etc/resolv.conf")
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
         dropin.parent.mkdir(parents=True, exist_ok=True)
+        legacy_dropin.unlink(missing_ok=True)
         has_v6 = False
         ip_bin = shutil.which("ip")
         if ip_bin:
             r6 = subprocess.run([ip_bin, "-6", "addr", "show", "scope", "global"], capture_output=True, text=True, timeout=3)
             has_v6 = bool(r6.stdout.strip())
         srv_ips = list(v4) + (list(v6) if has_v6 else [])
-        srv_str = " ".join(f"{ip}#{DNS_AI_TLS_HOST}" for ip in srv_ips)
-        dropin.write_text(f"# DNS-AI\n[Resolve]\nDNS={srv_str}\nDNSOverTLS=yes\nDomains=~.\nFallbackDNS=\n", encoding="utf-8")
+        srv_str = " ".join(f"{ip}#{dot_host}" for ip in srv_ips)
+        dropin.write_text(f"# Unfit-DNS: {pid}\n[Resolve]\nDNS={srv_str}\nDNSOverTLS=yes\nDomains=~.\nFallbackDNS=\n", encoding="utf-8")
 
         if shutil.which("nmcli"):
             nm_res = subprocess.run(["nmcli", "-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active"], capture_output=True, text=True, timeout=5)
@@ -2516,7 +3609,11 @@ def enable_dns_ai() -> tuple[bool, str]:
                 saved_uuids.write_text("\n".join(sorted(existing)) + "\n", encoding="utf-8")
 
         subprocess.run(["systemctl", "enable", "systemd-resolved"], capture_output=True, timeout=10)
-        subprocess.run(["systemctl", "restart", "systemd-resolved"], capture_output=True, timeout=15)
+        res_rs = subprocess.run(["systemctl", "restart", "systemd-resolved"], capture_output=True, text=True, timeout=15)
+        if res_rs.returncode != 0:
+            dropin.unlink(missing_ok=True)
+            err_rs = (res_rs.stderr or res_rs.stdout or "").strip()
+            return False, f"systemd-resolved не запущен: {err_rs or res_rs.returncode}"
         if not (resolv.is_symlink() and "systemd/resolve" in str(os.readlink(resolv))):
             if resolv.is_symlink() and not (state_dir / "resolv.conf.link").exists():
                 (state_dir / "resolv.conf.link").write_text(os.readlink(resolv), encoding="utf-8")
@@ -2524,68 +3621,324 @@ def enable_dns_ai() -> tuple[bool, str]:
                 shutil.copy2(resolv, state_dir / "resolv.conf.bak")
             resolv.unlink(missing_ok=True)
             os.symlink("/run/systemd/resolve/stub-resolv.conf", resolv)
-        return True, "DNS-AI (systemd-resolved DoT) включён"
+        return True, f"DNS «{pname}» (systemd-resolved DoT) включён"
     except Exception as e:
-        return False, f"Ошибка настройки DNS-AI на Linux (см. https://dns-ai.ru/#setup): {e}"
+        return False, f"Ошибка настройки DNS на Linux: {e}"
+
+
+def enable_dns(
+    provider_id: str = "auto",
+    auto_probe: bool = True,
+    *,
+    _from_watchdog: bool = False,
+    _expected_gen: Optional[int] = None,
+    _preserve_auto_mode: bool = False,
+) -> tuple[bool, str, dict]:
+    global _dns_generation
+    ensure_files_exist()
+    req_mode = str(provider_id or "auto").strip()
+    now = time.monotonic()
+
+    chosen_probe: Optional[dict] = None
+    chosen_provider: Optional[dict] = None
+
+    if req_mode == "auto":
+        bench = benchmark_all_dns_providers(timeout=3.0)
+        working = [r for r in bench if r["ok"]]
+        if not working:
+            return False, "Не удалось найти ни одного рабочего DNS-сервера. Проверьте интернет или обход DPI.", get_dns_status()
+        with _DNS_STATE_LOCK:
+            non_q = [r for r in working if _dns_watchdog_state["quarantine_until"].get(r["id"], 0.0) <= now]
+        chosen_probe = non_q[0] if non_q else working[0]
+        chosen_provider = chosen_probe["provider"]
+    else:
+        chosen_provider = get_dns_provider_by_id(req_mode)
+        if chosen_provider is None:
+            return False, f"Неизвестный DNS-профиль: {req_mode}", get_dns_status()
+        if auto_probe:
+            chosen_probe = probe_dns_provider(chosen_provider, timeout=3.0)
+            if not chosen_probe["ok"]:
+                return (
+                    False,
+                    f"DNS «{chosen_provider['name']}» сейчас недоступен ({chosen_probe['error']}) — системный DNS не изменён.",
+                    get_dns_status(),
+                )
+
+    v4, v6, retired = _resolve_provider_endpoints(chosen_provider, allow_network=True)
+    if chosen_probe and chosen_probe.get("working_v4"):
+        v4 = list(chosen_probe["working_v4"][:2])
+    if not v4:
+        return False, f"У DNS «{chosen_provider['name']}» нет доступных IPv4 адресов", get_dns_status()
+
+    with DNS_OP_LOCK:
+        if _expected_gen is not None:
+            cur_cfg_chk = load_config()
+            if _expected_gen != _dns_generation or not cur_cfg_chk.get("dns_enabled") or not cur_cfg_chk.get("dns_auto_failover", True):
+                return False, "aborted_stale", get_dns_status()
+        if not _from_watchdog:
+            _dns_generation += 1
+        ok_apply, apply_msg = _apply_os_dns(chosen_provider, v4, v6)
+        if not ok_apply:
+            return False, apply_msg, get_dns_status()
+        _save_dns_state_file(
+            chosen_provider["id"],
+            str(chosen_provider.get("doh_template") or ""),
+            v4,
+            v6,
+            retired,
+        )
+        upd = {"dns_enabled": True, "dns_active_provider": chosen_provider["id"]}
+        if not _from_watchdog and not _preserve_auto_mode:
+            upd["dns_mode"] = req_mode
+        update_config(upd)
+        with _DNS_STATE_LOCK:
+            _dns_watchdog_state["consec_failures"] = 0
+            _dns_watchdog_state["last_check_ts"] = time.monotonic()
+            _dns_watchdog_state["last_status"] = "ok"
+            if not _from_watchdog:
+                _dns_watchdog_state["last_event"] = ""
+            if chosen_probe and chosen_probe.get("latency_ms"):
+                _dns_watchdog_state["last_latency_ms"] = int(chosen_probe["latency_ms"])
+
+    lat_note = f" ({chosen_probe['latency_ms']} мс)" if chosen_probe and chosen_probe.get("latency_ms") else ""
+    return True, f"{apply_msg}{lat_note}", get_dns_status()
+
+
+def disable_dns() -> tuple[bool, str]:
+    global _dns_generation
+    ours_v4, ours_v6 = _collect_all_known_dns_ips()
+    ours = list(dict.fromkeys(ours_v4 + ours_v6))
+
+    with DNS_OP_LOCK:
+        _dns_generation += 1
+        if IS_WINDOWS:
+            if not is_admin():
+                return False, "Нужны права Администратора для отключения DNS"
+            build = get_windows_build_number()
+            if build >= 22000:
+                rc, out, err = _run_powershell(_build_win11_disable_ps(ours), timeout=30)
+                if rc != 0:
+                    return False, f"Ошибка отключения DNS: {err or out or rc}"
+                msg = f"Системный DNS возвращён на DHCP ({out or 'сброшен'})"
+            else:
+                exe_pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DNS-AI" / "DNS-AI.exe"
+                exe_tmp = WORK_DIR / "DNS-AI-installer.exe"
+                runner = exe_pf if exe_pf.is_file() else exe_tmp
+                if runner.is_file():
+                    try:
+                        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\DNS-AI"):
+                            subprocess.run([str(runner), "remove"], capture_output=True, creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL, timeout=30)
+                    except OSError:
+                        pass
+                rc, out, err = _run_powershell(_build_win10_disable_ps(ours), timeout=30)
+                if rc != 0:
+                    return False, f"Ошибка отключения Win10 DNS: {err or out or rc}"
+                msg = f"Системный DNS возвращён на DHCP ({out or 'сброшен'})"
+        else:
+            if not is_admin():
+                return False, "Требуются права root"
+            state_dir = Path("/etc/dns-ai")
+            resolv = Path("/etc/resolv.conf")
+            try:
+                Path("/etc/systemd/resolved.conf.d/unfit-dns.conf").unlink(missing_ok=True)
+                Path("/etc/systemd/resolved.conf.d/dns-ai.conf").unlink(missing_ok=True)
+                subprocess.run(["systemctl", "restart", "systemd-resolved"], capture_output=True, timeout=15)
+                nm_file = state_dir / "nm-connections"
+                if nm_file.exists() and shutil.which("nmcli"):
+                    for uuid in nm_file.read_text(encoding="utf-8").splitlines():
+                        uuid = uuid.strip()
+                        if uuid:
+                            subprocess.run(["nmcli", "connection", "modify", uuid, "ipv4.ignore-auto-dns", "no", "ipv6.ignore-auto-dns", "no"], capture_output=True, timeout=5)
+                if (state_dir / "resolv.conf.link").exists():
+                    resolv.unlink(missing_ok=True)
+                    os.symlink((state_dir / "resolv.conf.link").read_text(encoding="utf-8").strip(), resolv)
+                elif (state_dir / "resolv.conf.bak").exists():
+                    resolv.unlink(missing_ok=True)
+                    shutil.copy2(state_dir / "resolv.conf.bak", resolv)
+                shutil.rmtree(state_dir, ignore_errors=True)
+                msg = "Настройки шифрованного DNS удалены"
+            except Exception as e:
+                return False, f"Ошибка отключения DNS: {e}"
+
+        update_config({"dns_enabled": False, "dns_active_provider": ""})
+        with _DNS_STATE_LOCK:
+            _dns_watchdog_state["consec_failures"] = 0
+            _dns_watchdog_state["last_status"] = "disabled"
+            _dns_watchdog_state["last_latency_ms"] = 0
+            _dns_watchdog_state["last_event"] = ""
+    return True, msg
+
+
+def dns_watchdog_tick(
+    probe_fn: Optional[Callable[[dict, str, float], dict]] = None,
+    apply_fn: Optional[Callable[..., tuple[bool, str, dict]]] = None,
+) -> dict:
+    if not DNS_OP_LOCK.acquire(blocking=False):
+        return {"action": "busy"}
+    try:
+        cfg = load_config()
+        if not cfg.get("dns_enabled") or not cfg.get("dns_auto_failover", True):
+            with _DNS_STATE_LOCK:
+                _dns_watchdog_state["consec_failures"] = 0
+                _dns_watchdog_state["last_status"] = "idle"
+            return {"action": "noop", "reason": "disabled"}
+        start_gen = _dns_generation
+        active_id = str(cfg.get("dns_active_provider") or "").strip()
+    finally:
+        DNS_OP_LOCK.release()
+
+    if not active_id or active_id == "auto":
+        st_live = get_dns_status()
+        active_id = st_live.get("provider_id") or ""
+    active_prov = get_dns_provider_by_id(active_id) if active_id else None
+    if active_prov is None:
+        return {"action": "noop", "reason": "no_active_provider"}
+
+    do_probe = probe_fn or (lambda p, dom="discord.com", t=2.5: probe_dns_provider(p, test_domain=dom, timeout=t))
+    now = time.monotonic()
+
+    r1 = do_probe(active_prov, "discord.com", 2.5)
+    if r1.get("ok"):
+        if _dns_generation != start_gen:
+            return {"action": "aborted_stale"}
+        lat_val = int(r1.get("latency_ms") or 0)
+        with _DNS_STATE_LOCK:
+            _dns_watchdog_state["last_check_ts"] = now
+            _dns_watchdog_state["consec_failures"] = 0
+            _dns_watchdog_state["last_status"] = "ok"
+            _dns_watchdog_state["last_latency_ms"] = lat_val
+        return {"action": "healthy", "provider_id": active_id, "latency_ms": lat_val}
+
+    # Вторая контрольная проверка по другому домену (исключаем разовый сбой на discord.com)
+    r2 = do_probe(active_prov, "youtube.com", 2.5)
+    if r2.get("ok"):
+        if _dns_generation != start_gen:
+            return {"action": "aborted_stale"}
+        lat_val = int(r2.get("latency_ms") or 0)
+        with _DNS_STATE_LOCK:
+            _dns_watchdog_state["last_check_ts"] = now
+            _dns_watchdog_state["consec_failures"] = 0
+            _dns_watchdog_state["last_status"] = "ok"
+            _dns_watchdog_state["last_latency_ms"] = lat_val
+        return {"action": "healthy", "provider_id": active_id, "latency_ms": lat_val}
+
+    # Оффлайн-защита: проверяем до 5 разнообразных резервных DNS
+    all_provs = [p for p in get_dns_providers() if p.get("id") != active_id]
+    sanity_ids = ("cloudflare", "google", "comss", "xbox_dns", "adguard", "controld", "nextdns")
+    backups_to_check = [p for p in all_provs if p.get("id") in sanity_ids][:5]
+    if not backups_to_check:
+        backups_to_check = all_provs[:5]
+
+    alive_backups: list[dict] = []
+    if backups_to_check:
+        with ThreadPoolExecutor(max_workers=len(backups_to_check)) as pool:
+            futs = [pool.submit(do_probe, bp, "discord.com", 2.5) for bp in backups_to_check]
+            for fut in as_completed(futs):
+                try:
+                    bres = fut.result()
+                    if bres.get("ok"):
+                        alive_backups.append(bres)
+                except Exception:
+                    pass
+
+    if _dns_generation != start_gen:
+        return {"action": "aborted_stale"}
+
+    if not alive_backups:
+        with _DNS_STATE_LOCK:
+            _dns_watchdog_state["last_check_ts"] = now
+            _dns_watchdog_state["consec_failures"] = 0
+            _dns_watchdog_state["last_status"] = "offline"
+            _dns_watchdog_state["last_event"] = "Сеть недоступна — DNS не менялся"
+        return {"action": "offline", "reason": "Сеть недоступна — DNS не менялся"}
+
+    with _DNS_STATE_LOCK:
+        _dns_watchdog_state["last_check_ts"] = now
+        _dns_watchdog_state["consec_failures"] += 1
+        fail_cnt = _dns_watchdog_state["consec_failures"]
+        if fail_cnt < DNS_FAILOVER_THRESHOLD:
+            _dns_watchdog_state["last_status"] = "warning"
+            return {"action": "warning", "failures": fail_cnt, "recheck_sec": 8}
+        last_sw = _dns_watchdog_state["last_switch_ts"]
+        elapsed_sw = now - last_sw
+        if last_sw > 0 and elapsed_sw < DNS_FAILOVER_COOLDOWN_SEC:
+            wait_sec = int(max(1, DNS_FAILOVER_COOLDOWN_SEC - elapsed_sw))
+            _dns_watchdog_state["last_status"] = "cooldown"
+            return {"action": "cooldown", "wait_sec": wait_sec}
+
+    # Полная проверка кандидатов
+    bench_alive: list[dict] = list(alive_backups)
+    checked_ids = {b["id"] for b in alive_backups}
+    remaining = [p for p in all_provs if p.get("id") not in checked_ids]
+    if remaining:
+        with ThreadPoolExecutor(max_workers=min(6, len(remaining))) as pool:
+            futs = [pool.submit(do_probe, rp, "discord.com", 2.5) for rp in remaining]
+            for fut in as_completed(futs):
+                try:
+                    r_cand = fut.result()
+                    if r_cand.get("ok"):
+                        bench_alive.append(r_cand)
+                except Exception:
+                    pass
+
+    if not bench_alive:
+        return {"action": "offline", "reason": "Резервные DNS не ответили"}
+
+    with _DNS_STATE_LOCK:
+        non_q = [b for b in bench_alive if _dns_watchdog_state["quarantine_until"].get(b["id"], 0.0) <= now]
+    pool_pick = non_q if non_q else bench_alive
+    pool_pick.sort(
+        key=lambda r: (
+            0 if r.get("wire_ok", True) else 1,
+            r.get("latency_ms", 9999) + int(r.get("priority", 50)) * 0.4,
+        )
+    )
+    best = pool_pick[0]
+    best_id = str(best["id"])
+
+    with DNS_OP_LOCK:
+        cur_cfg = load_config()
+        if _dns_generation != start_gen or not cur_cfg.get("dns_enabled") or not cur_cfg.get("dns_auto_failover", True):
+            return {"action": "aborted_stale"}
+
+    do_apply = apply_fn or (lambda pid: enable_dns(pid, auto_probe=False, _from_watchdog=True, _expected_gen=start_gen))
+    ok_sw, msg_sw, _ = do_apply(best_id)
+    if not ok_sw:
+        if msg_sw == "aborted_stale":
+            return {"action": "aborted_stale"}
+        with _DNS_STATE_LOCK:
+            _dns_watchdog_state["last_event"] = msg_sw
+        return {"action": "switch_failed", "error": msg_sw}
+
+    with _DNS_STATE_LOCK:
+        _dns_watchdog_state["quarantine_until"][active_id] = time.monotonic() + DNS_PROVIDER_QUARANTINE_SEC
+        _dns_watchdog_state["last_switch_ts"] = time.monotonic()
+        _dns_watchdog_state["consec_failures"] = 0
+        _dns_watchdog_state["last_status"] = "switched"
+        _dns_watchdog_state["last_latency_ms"] = int(best.get("latency_ms") or 0)
+        _dns_watchdog_state["last_event"] = f"{active_prov['name']} -> {best['name']} ({best.get('latency_ms', 0)} мс)"
+    return {
+        "action": "switched",
+        "old_id": active_id,
+        "old_name": active_prov["name"],
+        "new_id": best_id,
+        "new_name": best["name"],
+        "latency_ms": int(best.get("latency_ms") or 0),
+        "msg": msg_sw,
+    }
+
+
+def get_dns_ai_status() -> dict:
+    return get_dns_status()
+
+
+def enable_dns_ai() -> tuple[bool, str]:
+    ok, msg, _ = enable_dns("dns_ai")
+    return ok, msg
 
 
 def disable_dns_ai() -> tuple[bool, str]:
-    ours = list(dict.fromkeys(list(DNS_AI_BUILTIN_V4) + list(DNS_AI_BUILTIN_V6) + list(DNS_AI_RETIRED)))
-    if DNS_AI_STATE_FILE.exists():
-        try:
-            st = json.loads(DNS_AI_STATE_FILE.read_text(encoding="utf-8"))
-            for key in ("v4", "v6", "retired"):
-                for ip in st.get(key) or []:
-                    if ip not in ours:
-                        ours.append(str(ip))
-        except Exception:
-            pass
-
-    if IS_WINDOWS:
-        if not is_admin():
-            return False, "Нужны права Администратора для отключения DNS-AI"
-        build = get_windows_build_number()
-        if build >= 22000:
-            rc, out, err = _run_powershell(_build_win11_disable_ps(ours), timeout=30)
-            if rc == 0:
-                return True, f"Настройки DNS-AI удалены ({out or 'возвращён DHCP'})"
-            return False, f"Ошибка отключения DNS-AI: {err or out or rc}"
-
-        exe_pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "DNS-AI" / "DNS-AI.exe"
-        exe_tmp = WORK_DIR / "DNS-AI-installer.exe"
-        runner = exe_pf if exe_pf.is_file() else exe_tmp
-        if not runner.is_file():
-            return False, "Не найден DNS-AI.exe для удаления службы"
-        res = subprocess.run([str(runner), "remove"], capture_output=True, creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL, timeout=30)
-        if res.returncode == 0:
-            return True, "Служба DNS-AI удалена"
-        return False, f"Ошибка удаления DNS-AI ({res.returncode})"
-
-    if not is_admin():
-        return False, "Требуются права root"
-    state_dir = Path("/etc/dns-ai")
-    dropin = Path("/etc/systemd/resolved.conf.d/dns-ai.conf")
-    resolv = Path("/etc/resolv.conf")
-    try:
-        dropin.unlink(missing_ok=True)
-        subprocess.run(["systemctl", "restart", "systemd-resolved"], capture_output=True, timeout=15)
-        nm_file = state_dir / "nm-connections"
-        if nm_file.exists() and shutil.which("nmcli"):
-            for uuid in nm_file.read_text(encoding="utf-8").splitlines():
-                uuid = uuid.strip()
-                if not uuid:
-                    continue
-                subprocess.run(["nmcli", "connection", "modify", uuid, "ipv4.ignore-auto-dns", "no", "ipv6.ignore-auto-dns", "no"], capture_output=True, timeout=5)
-        if (state_dir / "resolv.conf.link").exists():
-            resolv.unlink(missing_ok=True)
-            os.symlink((state_dir / "resolv.conf.link").read_text(encoding="utf-8").strip(), resolv)
-        elif (state_dir / "resolv.conf.bak").exists():
-            resolv.unlink(missing_ok=True)
-            shutil.copy2(state_dir / "resolv.conf.bak", resolv)
-        shutil.rmtree(state_dir, ignore_errors=True)
-        return True, "Настройки DNS-AI удалены"
-    except Exception as e:
-        return False, f"Ошибка отключения DNS-AI: {e}"
+    return disable_dns()
 
 
 def fetch_github_avatar(timeout: int = 4) -> Optional[bytes]:
@@ -2816,7 +4169,14 @@ def _validate_downloaded_zip(dst: Path, expected_size: int = 0) -> tuple[bool, s
 
 
 def _extract_standalone_update(zip_path: Path, stage_dir: Path) -> tuple[bool, str]:
-    preserved_roots = {"zapret_config.json", "autorun.log", ".dns_ai_state.json", "tg_proxy.pid", ".acl_ready"}
+    preserved_roots = {
+        "zapret_config.json",
+        "autorun.log",
+        ".dns_ai_state.json",
+        ".dns_state.json",
+        "tg_proxy.pid",
+        ".acl_ready",
+    }
     try:
         shutil.rmtree(stage_dir, ignore_errors=True)
         stage_dir.mkdir(parents=True, exist_ok=True)
@@ -3393,25 +4753,39 @@ def _flush_dns_cache() -> None:
         pass
 
 
-def probe_discord_hosts_ips(timeout: float = 1.5, max_ips: int = 4) -> list[str]:
-    def _probe_one(ip: str) -> Optional[tuple[float, str]]:
+def _probe_tls_ips_ranked(pool_ips: list[str], sni_host: str, timeout: float = 2.0) -> list[tuple[int, str]]:
+    ctx = ssl.create_default_context()
+
+    def _probe_tls(ip: str) -> Optional[tuple[int, str]]:
         started = time.monotonic()
         try:
-            with socket.create_connection((ip, 443), timeout=timeout):
-                return (time.monotonic() - started, ip)
-        except OSError:
+            with socket.create_connection((ip, 443), timeout=timeout) as sock:
+                sock.settimeout(timeout)
+                with ctx.wrap_socket(sock, server_hostname=sni_host):
+                    return (int((time.monotonic() - started) * 1000), ip)
+        except Exception:
             return None
 
-    hits: list[tuple[float, str]] = []
-    with ThreadPoolExecutor(max_workers=len(DISCORD_HOSTS_CANDIDATE_IPS)) as pool:
-        futs = [pool.submit(_probe_one, ip) for ip in DISCORD_HOSTS_CANDIDATE_IPS]
+    hits: list[tuple[int, str]] = []
+    batch = pool_ips[:28]
+    if not batch:
+        return hits
+    with ThreadPoolExecutor(max_workers=min(12, len(batch))) as pool:
+        futs = [pool.submit(_probe_tls, ip) for ip in batch]
         for fut in as_completed(futs):
             res = fut.result()
             if res is not None:
                 hits.append(res)
     hits.sort(key=lambda item: item[0])
+    return hits
+
+
+def probe_discord_hosts_ips(timeout: float = 2.0, max_ips: int = 4) -> list[str]:
+    db_ips = [str(ip) for ip in (load_ip_db().get("discord_media_ips") or []) if ip]
+    pool_ips = db_ips or list(DISCORD_HOSTS_CANDIDATE_IPS)
+    hits = _probe_tls_ips_ranked(pool_ips, "media.discordapp.net", timeout=timeout)
     chosen = [ip for _, ip in hits[:max_ips]]
-    return chosen if chosen else list(DISCORD_HOSTS_CANDIDATE_IPS[:max_ips])
+    return chosen if chosen else list(pool_ips[:max_ips])
 
 
 def probe_youtube_hosts_ips(timeout: float = 2.0, max_ips: int = 2) -> list[str]:
@@ -3426,32 +4800,31 @@ def probe_youtube_hosts_ips(timeout: float = 2.0, max_ips: int = 2) -> list[str]
                         break
         except OSError:
             pass
-    for ip in YOUTUBE_HOSTS_CANDIDATE_IPS:
+    db_ips = [str(ip) for ip in (load_ip_db().get("youtube_img_ips") or []) if ip]
+    for ip in (db_ips or list(YOUTUBE_HOSTS_CANDIDATE_IPS)):
         if ip not in pool_ips:
             pool_ips.append(ip)
 
-    ctx = ssl.create_default_context()
-
-    def _probe_tls(ip: str) -> Optional[tuple[float, str]]:
-        started = time.monotonic()
-        try:
-            with socket.create_connection((ip, 443), timeout=timeout) as sock:
-                sock.settimeout(timeout)
-                with ctx.wrap_socket(sock, server_hostname="i.ytimg.com"):
-                    return (time.monotonic() - started, ip)
-        except Exception:
-            return None
-
-    hits: list[tuple[float, str]] = []
-    with ThreadPoolExecutor(max_workers=min(8, max(1, len(pool_ips)))) as pool:
-        futs = [pool.submit(_probe_tls, ip) for ip in pool_ips[:10]]
-        for fut in as_completed(futs):
-            res = fut.result()
-            if res is not None:
-                hits.append(res)
-    hits.sort(key=lambda item: item[0])
+    hits = _probe_tls_ips_ranked(pool_ips, "i.ytimg.com", timeout=timeout)
     chosen = [ip for _, ip in hits[:max_ips]]
-    return chosen if chosen else list(YOUTUBE_HOSTS_CANDIDATE_IPS[:max_ips])
+    fb = db_ips or list(YOUTUBE_HOSTS_CANDIDATE_IPS)
+    return chosen if chosen else list(fb[:max_ips])
+
+
+def verify_ip_db_health(timeout: float = 2.0) -> dict:
+    db = load_ip_db()
+    pools = [
+        ("discord", "media.discordapp.net", db.get("discord_media_ips") or []),
+        ("youtube", "i.ytimg.com", db.get("youtube_img_ips") or []),
+        ("dbd_cf", "deadbydaylight.com", db.get("dbd_cloudfront_ips") or []),
+        ("dbd_edge", "bhvr.com", db.get("dbd_cloudflare_ips") or []),
+    ]
+    out: dict = {}
+    for key, sni, ips in pools:
+        clean = [str(x) for x in ips if x]
+        ranked = _probe_tls_ips_ranked(clean, sni, timeout=timeout)
+        out[key] = {"alive": len(ranked), "total": len(clean), "top": ranked[:5]}
+    return out
 
 
 def get_discord_hosts_status(hosts_path: Optional[Path] = None) -> dict:
@@ -3541,7 +4914,7 @@ DBD_CLOUDFLARE_CANDIDATE_IPS = (
 
 
 def _probe_domain_cdn_ips(
-    candidates: tuple[str, ...],
+    candidates: list[str] | tuple[str, ...],
     sni_host: str,
     timeout: float = 2.0,
     max_ips: int = 2,
@@ -3557,35 +4930,114 @@ def _probe_domain_cdn_ips(
     for ip in candidates:
         if ip not in pool_ips:
             pool_ips.append(ip)
-
-    ctx = ssl.create_default_context()
-
-    def _probe_tls(ip: str) -> Optional[tuple[float, str]]:
-        started = time.monotonic()
-        try:
-            with socket.create_connection((ip, 443), timeout=timeout) as sock:
-                sock.settimeout(timeout)
-                with ctx.wrap_socket(sock, server_hostname=sni_host):
-                    return (time.monotonic() - started, ip)
-        except Exception:
-            return None
-
-    hits: list[tuple[float, str]] = []
-    with ThreadPoolExecutor(max_workers=min(8, max(1, len(pool_ips)))) as pool:
-        futs = [pool.submit(_probe_tls, ip) for ip in pool_ips[:8]]
-        for fut in as_completed(futs):
-            res = fut.result()
-            if res is not None:
-                hits.append(res)
-    hits.sort(key=lambda item: item[0])
+    hits = _probe_tls_ips_ranked(pool_ips, sni_host, timeout=timeout)
     chosen = [ip for _, ip in hits[:max_ips]]
     return chosen if chosen else list(candidates[:max_ips])
 
 
 def probe_dbd_hosts_ips(timeout: float = 2.0) -> tuple[list[str], list[str]]:
-    cf_front = _probe_domain_cdn_ips(DBD_CLOUDFRONT_CANDIDATE_IPS, "deadbydaylight.com", timeout=timeout, max_ips=2)
-    cf_edge = _probe_domain_cdn_ips(DBD_CLOUDFLARE_CANDIDATE_IPS, "bhvr.com", timeout=timeout, max_ips=1)
+    db = load_ip_db()
+    cf_pool = db.get("dbd_cloudfront_ips") or DBD_CLOUDFRONT_CANDIDATE_IPS
+    edge_pool = db.get("dbd_cloudflare_ips") or DBD_CLOUDFLARE_CANDIDATE_IPS
+    cf_front = _probe_domain_cdn_ips(cf_pool, "deadbydaylight.com", timeout=timeout, max_ips=2)
+    cf_edge = _probe_domain_cdn_ips(edge_pool, "bhvr.com", timeout=timeout, max_ips=1)
     return cf_front, cf_edge
+
+
+def diagnose_discord_voice(samples: int = 8, timeout: float = 1.5) -> dict:
+    db = load_ip_db()
+    stun_list = db.get("stun_servers") or BUILTIN_IP_DB["stun_servers"]
+    stun_host = ""
+    stun_port = 0
+    stun_ip = ""
+    rtts: list[int] = []
+    sent = max(4, samples)
+
+    for entry in stun_list:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+            continue
+        host, port = str(entry[0]), int(entry[1])
+        try:
+            ip = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)[0][4][0]
+        except OSError:
+            continue
+        probe_rtts: list[int] = []
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(timeout)
+        try:
+            for i in range(sent):
+                tid = os.urandom(12)
+                pkt = struct.pack("!HHI", 0x0001, 0, 0x2112A442) + tid
+                t0 = time.monotonic()
+                try:
+                    sock.sendto(pkt, (ip, port))
+                    data, _ = sock.recvfrom(512)
+                    if len(data) >= 20 and data[0:2] == b"\x01\x01" and data[8:20] == tid:
+                        probe_rtts.append(int((time.monotonic() - t0) * 1000))
+                except OSError:
+                    pass
+                if i + 1 < sent:
+                    time.sleep(0.06)
+        finally:
+            sock.close()
+        if probe_rtts:
+            stun_host, stun_port, stun_ip = host, port, ip
+            rtts = probe_rtts
+            break
+
+    loss_pct = round(100.0 * (sent - len(rtts)) / sent, 1) if sent > 0 else 100.0
+    avg_ms = int(round(sum(rtts) / len(rtts))) if rtts else 0
+    min_ms = min(rtts) if rtts else 0
+    max_ms = max(rtts) if rtts else 0
+    diffs = [abs(rtts[i] - rtts[i - 1]) for i in range(1, len(rtts))]
+    jitter_ms = int(round(sum(diffs) / len(diffs))) if diffs else 0
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_gw = pool.submit(check_url, "https://discord.com/api/v10/gateway", 4)
+        f_cdn = pool.submit(check_url, "https://cdn.discordapp.com", 4)
+        f_med = pool.submit(check_url, "https://media.discordapp.net", 4)
+        gw_ok, gw_code = f_gw.result()
+        cdn_ok, cdn_code = f_cdn.result()
+        med_ok, med_code = f_med.result()
+
+    if not rtts:
+        verdict = (
+            "UDP STUN не отвечает — проверьте фаервол, интернет или смените профиль Discord Voice на "
+            "«Анти-отвал WebRTC/DTLS» / «BadSum Fake» и диапазон WIDE."
+        )
+    elif loss_pct > 0 or jitter_ms >= 25 or avg_ms >= 150:
+        verdict = (
+            f"Обнаружен скачок задержки/потери UDP (потери {loss_pct}%, джиттер {jitter_ms} мс, ср. {avg_ms} мс). "
+            "Выберите профиль «Низкий пинг (AutoTTL + Light Fake)» или «Чистый UDPLen», убедитесь что "
+            "«Усиленный WebRTC payload=all» выключен, и задайте отдельную стратегию Discord в Настройках."
+        )
+    elif not gw_ok:
+        verdict = (
+            "UDP STUN стабилен, но Discord Gateway (TCP) не отвечает — задайте отдельную «Стратегию только для Discord» "
+            "в Настройках (без изменения стратегии YouTube)."
+        )
+    else:
+        verdict = (
+            f"UDP STUN и Discord TCP работают стабильно (потери {loss_pct}%, пинг {avg_ms} мс, джиттер {jitter_ms} мс). "
+            "Если пинг прыгает в конкретной комнате — смените регион канала (Rotterdam / Frankfurt) "
+            "или переключите профиль голоса на «BadSum Fake»."
+        )
+
+    return {
+        "stun_ok": bool(rtts),
+        "stun_server": f"{stun_host}:{stun_port} ({stun_ip})" if stun_ip else "недоступен",
+        "sent": sent,
+        "recv": len(rtts),
+        "loss_pct": loss_pct,
+        "avg_ms": avg_ms,
+        "min_ms": min_ms,
+        "max_ms": max_ms,
+        "jitter_ms": jitter_ms,
+        "gateway": (gw_ok, gw_code),
+        "cdn": (cdn_ok, cdn_code),
+        "media": (med_ok, med_code),
+        "verdict": verdict,
+    }
 
 
 def get_dbd_hosts_status(hosts_path: Optional[Path] = None) -> dict:
@@ -3895,14 +5347,16 @@ def get_required_blob_files() -> list[str]:
 def get_integrity_manifest() -> list[tuple[str, Path, bool]]:
     manifest: list[tuple[str, Path, bool]] = []
     if IS_WINDOWS:
-        drv = "WinDivert32.sys" if (BIN_DIR / "WinDivert32.sys").exists() and not (BIN_DIR / "WinDivert64.sys").exists() and platform.machine().lower() not in ("amd64", "x86_64", "arm64") else "WinDivert64.sys"
-        for fname in ("winws2.exe", "winws.exe", "WinDivert.dll", drv, "cygwin1.dll"):
+        is_x86 = (detect_arch() == "x86")
+        drv = "WinDivert32.sys" if is_x86 else "WinDivert64.sys"
+        req_bins = ("winws2.exe", "WinDivert.dll", drv, "cygwin1.dll") if is_x86 else ("winws2.exe", "winws.exe", "WinDivert.dll", drv, "cygwin1.dll")
+        for fname in req_bins:
             manifest.append((f"bin/{fname}", BIN_DIR / fname, False))
     else:
         eng = get_engine_binary()
         manifest.append((f"bin/{eng.name}", eng, False))
-        legacy_linux = get_engine_binary(use_v2=False)
-        if legacy_linux != eng:
+        legacy_linux = BIN_DIR / f"nfqws-linux-{detect_arch()}"
+        if legacy_linux.is_file() and legacy_linux != eng:
             manifest.append((f"bin/{legacy_linux.name}", legacy_linux, False))
 
     for blob in get_required_blob_files():
@@ -3912,6 +5366,7 @@ def get_integrity_manifest() -> list[tuple[str, Path, bool]]:
     for list_name in REQUIRED_LIST_FILES:
         allow_empty = list_name.endswith("-user.txt")
         manifest.append((f"lists/{list_name}", LISTS_DIR / list_name, allow_empty))
+    manifest.append(("lists/unfit-ip-db.json", IP_DB_FILE, False))
     manifest.append(("app_icon.ico", WORK_DIR / "app_icon.ico", False))
     return manifest
 
@@ -3931,6 +5386,13 @@ def _is_valid_asset_file(path: Path, allow_empty: bool = False) -> tuple[bool, s
                 if f.read(2) != b"MZ":
                     return False, "corrupted"
         except OSError:
+            return False, "corrupted"
+    elif path.suffix.lower() == ".json":
+        try:
+            parsed = json.loads(path.read_text(encoding="utf-8"))
+            if not _is_valid_ip_db(parsed):
+                return False, "corrupted"
+        except Exception:
             return False, "corrupted"
     return True, "ok"
 
@@ -3982,7 +5444,7 @@ def repair_missing_files(
         return True, f"Все файлы целы ({before['present']}/{before['total']}). Повреждений не найдено.", before
 
     manifest_map = {rel: (full_path, allow_empty) for rel, full_path, allow_empty in get_integrity_manifest()}
-    need_stop = any(rel.startswith("bin/") and rel.endswith((".exe", ".dll", ".sys")) for rel in to_fix)
+    need_stop = any(rel.startswith("bin/") and (rel.endswith((".exe", ".dll", ".sys")) or "nfqws" in rel) for rel in to_fix)
     if need_stop and is_winws_running():
         kill_winws(timeout=2.0)
         cleanup_windivert()
@@ -4002,7 +5464,7 @@ def repair_missing_files(
     try:
         total = len(to_fix)
         for idx, rel in enumerate(to_fix, 1):
-            dst, _ = manifest_map[rel]
+            dst, allow_empty = manifest_map[rel]
             dst.parent.mkdir(parents=True, exist_ok=True)
             if progress_cb:
                 progress_cb(idx, total, f"Восстановление {rel} ({idx}/{total})...")
@@ -4010,11 +5472,10 @@ def repair_missing_files(
             if zf is not None:
                 try:
                     data = zf.read(rel)
-                    if data:
-                        dst.write_bytes(data)
-                        ok_val, _ = _is_valid_asset_file(dst, allow_empty=False)
-                        if ok_val:
-                            done_one = True
+                    dst.write_bytes(data)
+                    ok_val, _ = _is_valid_asset_file(dst, allow_empty=allow_empty)
+                    if ok_val:
+                        done_one = True
                 except Exception:
                     done_one = False
             if not done_one:
