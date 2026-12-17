@@ -2,7 +2,8 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.5.3)
+## Возможности (v2.5.4)
+- **Исправления v2.5.4 (YouTube `wssize_first_retry`, Discord Gateway WSS и Fake SNI):** убран `wssize_first_retry` с `YoutubeGoogle` (устранена ошибка `WinError 10054` на `www.youtube.com`, при этом `GooglevideoWS` сохранился для `googlevideo.com`), добавлены `gateway.discord.gg` и PTB/Canary домены в hosts-фикс Discord, добавлена реальная проверка WebSocket `wss://gateway.discord.gg` (`101 Switching Protocols`) в Авто-Тюнинге и на Главной, а Авто-Тюнинг теперь тестирует фактический `Fake SNI` из настроек
 - **Исправления v2.5.3 (YouTube WS, `^google.com` и диагностика конфликтов):** точное исключение `^google.com` в `list-exclude.txt` (разблокирована работа обхода для `*.l.google.com` и `youtube.com`), применение `wssize` (`ws-disorder`/`ws-disorder2`/`ws-fake`) также и к `YoutubeGoogle` (обход жёсткого 16KB-ТСПУ), добавлен `list-google.txt` в QUIC, две новые стратегии `#24–#25` для строгого ТСПУ, повтор запуска при занятом WinDivert в Авто-Тюнинге и предупреждение о конфликтах драйвера Kaspersky `klim6` / активных VPN
 - **Исправление v2.5.2 (Ярлык на рабочем столе):** устранён дубль ярлыка «Unfit Zapret» после установщика Inno Setup (учитывается ярлык в Общем рабочем столе `Public\Desktop`, старый дубликат автоматически удаляется при запуске или обновлении)
 - **Исправления v2.5.1 (Светлая тема Windows и Умный DNS):** принудительная тёмная палитра и кастомная отрисовка чекбоксов/диалогов (исправлен невидимый текст в уведомлениях и незаметные галочки на ПК со светлой темой Windows), безопасное авто-переключение DNS (выключено по умолчанию, остановка таймеров и отмена активного тика при снятии галочки, защита от ложных срабатываний и блокировка случайной прокрутки выпадающих списков колёсиком)
@@ -53,7 +54,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.3.0 --product-version=2.5.3.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.4.0 --product-version=2.5.4.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

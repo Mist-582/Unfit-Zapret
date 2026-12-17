@@ -54,7 +54,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.5.3"
+APP_VERSION = "2.5.4"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -497,10 +497,9 @@ def get_engine_name() -> str:
 
 
 YOUTUBE_WS_MODES = {
-    "ws-disorder": "WS YouTube + Googlevideo (рекомендуемый)",
-    "ws-disorder2": "WS Disorder 2 (YouTube + Googlevideo)",
+    "ws-disorder": "WS Disorder (рекомендуемый)",
+    "ws-disorder2": "WS Disorder 2 (альтернатива)",
     "ws-fake": "WS Fake + Disorder (строгий ТСПУ)",
-    "ws-gv-only": "Только Googlevideo WS (облегчённый)",
     "disabled": "Выключен",
 }
 
@@ -1096,7 +1095,9 @@ def load_config() -> dict:
                     cfg["discord_voice_ttl"] = data["discord_voice_ttl"]
                 if isinstance(data.get("discord_webrtc_all"), bool):
                     cfg["discord_webrtc_all"] = data["discord_webrtc_all"]
-                if data.get("youtube_ws_mode") in YOUTUBE_WS_MODES:
+                if data.get("youtube_ws_mode") == "ws-gv-only":
+                    cfg["youtube_ws_mode"] = "ws-disorder"
+                elif data.get("youtube_ws_mode") in YOUTUBE_WS_MODES:
                     cfg["youtube_ws_mode"] = data["youtube_ws_mode"]
                 if data.get("fake_sni"):
                     cfg["fake_sni"] = str(data["fake_sni"])
@@ -1473,7 +1474,6 @@ def _build_youtube_ws_profile(ws_mode: str) -> list[str]:
             "--lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5",
             "--lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
         ],
-        "ws-gv-only": ["--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"],
     }[ws_mode]
     return [
         "--name=GooglevideoWS",
@@ -1579,20 +1579,6 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         *_build_discord_voice_profiles(udp_mode, udp_voice_filter, config),
     ]
 
-    yt_full_ws = ws_mode in ("ws-disorder", "ws-disorder2", "ws-fake")
-    yt_google_ws = (
-        [
-            "--payload=all",
-            "--in-range=-s1",
-            "--lua-desync=wssize_first_retry",
-            "--lua-desync=wssize_compensate",
-            "--in-range=x",
-            "--lua-desync=wssize:wsize=1:scale=1",
-        ]
-        if yt_full_ws
-        else []
-    )
-
     args.extend([
         "--name=DiscordMedia",
         "--filter-tcp=2053,2083,2087,2096,8443",
@@ -1613,7 +1599,6 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--hostlist={(LISTS_DIR / 'list-google.txt').as_posix()}",
         f"--hostlist={(LISTS_DIR / 'list-gemini.txt').as_posix()}",
         "--import=h",
-        *yt_google_ws,
         "--out-range=-d5",
         *strat_parts,
         "--new",
@@ -1835,6 +1820,50 @@ def check_url(
         return False, str(e)
 
 
+def check_discord_gateway(timeout: int = 4) -> tuple[bool, str]:
+    host = "gateway.discord.gg"
+    try:
+        infos = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+        target_ip = infos[0][4][0] if infos else host
+    except Exception:
+        return False, "GW DNS"
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    req = (
+        f"GET /?v=10&encoding=json HTTP/1.1\r\n"
+        f"Host: {host}\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+    ).encode("ascii")
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((target_ip, 443), timeout=float(timeout)) as raw:
+            with ctx.wrap_socket(raw, server_hostname=host) as ss:
+                ss.settimeout(float(timeout))
+                ss.sendall(req)
+                head = ss.recv(256).decode("utf-8", errors="ignore")
+        first = head.splitlines()[0] if head else ""
+        if "101" in first:
+            return True, "WSS 101"
+        return False, (first[:24] if first else "GW ERR")
+    except Exception:
+        return False, "GW TIMEOUT"
+
+
+def _check_discord_target(timeout: int = 4) -> tuple[bool, str]:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_api = pool.submit(check_url, "https://discord.com/api/v10/gateway", timeout)
+        f_gw = pool.submit(check_discord_gateway, timeout)
+        api_ok, api_code = f_api.result()
+        gw_ok, gw_code = f_gw.result()
+    if api_ok and gw_ok:
+        return True, gw_code
+    if api_ok and not gw_ok:
+        return False, gw_code
+    return False, api_code
+
+
 def _check_telegram_target(timeout: int = 4) -> tuple[bool, str]:
     cfg = load_config()
     port = int(cfg.get("tg_proxy_port", 1443) or 1443)
@@ -1859,7 +1888,12 @@ def check_sites_parallel(timeout: int = 4) -> dict[str, tuple[bool, str]]:
     with ThreadPoolExecutor(max_workers=len(TEST_TARGETS)) as pool:
         future_map = {}
         for key, _, url in TEST_TARGETS:
-            fut = pool.submit(_check_telegram_target, timeout) if key == "tg" else pool.submit(check_url, url, timeout)
+            if key == "tg":
+                fut = pool.submit(_check_telegram_target, timeout)
+            elif key == "ds":
+                fut = pool.submit(_check_discord_target, timeout)
+            else:
+                fut = pool.submit(check_url, url, timeout)
             future_map[fut] = key
         for fut in as_completed(future_map):
             key = future_map[fut]
@@ -4819,7 +4853,14 @@ DISCORD_HOSTS_DOMAINS = (
     "cdn.discordapp.com",
     "attachments.discordapp.net",
     "discord.com",
+    "ptb.discord.com",
+    "canary.discord.com",
     "updates.discord.com",
+    "gateway.discord.gg",
+    "gateway-us-east1-b.discord.gg",
+    "gateway-us-east1-c.discord.gg",
+    "gateway-us-east1-d.discord.gg",
+    "remote-auth-gateway.discord.gg",
 )
 DISCORD_HOSTS_CANDIDATE_IPS = (
     "162.159.138.232",

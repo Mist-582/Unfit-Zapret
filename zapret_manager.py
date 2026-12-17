@@ -615,9 +615,15 @@ class AutoTuneWorker(QObject):
                         f"[Тюнер] Фикс hosts отключён: DS Media проверяется через доступный Cloudflare IP ({media_probe_ip})"
                     )
 
-            ws_mode = str(core.load_config().get("youtube_ws_mode", "ws-disorder") or "ws-disorder")
+            cur_cfg = core.load_config()
+            ws_mode = str(cur_cfg.get("youtube_ws_mode", "ws-disorder") or "ws-disorder")
+            user_sni = str(cur_cfg.get("fake_sni", "www.sferum.ru") or "www.sferum.ru")
+            if user_sni in ("www.google.com", "google.com"):
+                self.log_msg.emit(
+                    f"[ВНИМАНИЕ] В настройках выбран Fake SNI «{user_sni}» — на российских провайдерах лучше работает www.sferum.ru или ozon.ru (Настройки -> Fake TLS SNI)."
+                )
             test_cfg = {
-                "fake_sni": "www.sferum.ru",
+                "fake_sni": user_sni,
                 "udp_mode": "narrow",
                 "discord_strategy_index": 0,
                 "youtube_ws_mode": ws_mode,
@@ -709,14 +715,18 @@ class AutoTuneWorker(QObject):
                     time.sleep(0.3)
                     continue
 
-                with ThreadPoolExecutor(max_workers=3) as pool:
+                with ThreadPoolExecutor(max_workers=4) as pool:
                     f_yt = pool.submit(core.check_url, "https://www.youtube.com", 6)
                     f_ds = pool.submit(core.check_url, "https://discord.com/api/v10/gateway", 4)
+                    f_gw = pool.submit(core.check_discord_gateway, 4)
                     media_resolve = ("media.discordapp.net", media_probe_ip) if media_probe_ip else None
                     f_cdn = pool.submit(core.check_url, "https://media.discordapp.net", 4, media_resolve)
                     yt_ok, yt_code = f_yt.result()
-                    ds_ok, ds_code = f_ds.result()
+                    api_ok, ds_code = f_ds.result()
+                    gw_ok, gw_code = f_gw.result()
                     cdn_ok, cdn_code = f_cdn.result()
+                ds_ok = api_ok and gw_ok
+                ds_log = f"{ds_code}/WSS" if ds_ok else (gw_code if api_ok else ds_code)
 
                 try:
                     proc.kill()
@@ -740,7 +750,7 @@ class AutoTuneWorker(QObject):
                     note = "Не пробило"
 
                 self.log_msg.emit(
-                    f"  -> YouTube: {'OK' if yt_ok else 'FAIL'} ({yt_code}) | Discord: {'OK' if ds_ok else 'FAIL'} ({ds_code}) | DS Media: {'OK' if cdn_ok else 'FAIL'} ({cdn_code})"
+                    f"  -> YouTube: {'OK' if yt_ok else 'FAIL'} ({yt_code}) | Discord: {'OK' if ds_ok else 'FAIL'} ({ds_log}) | DS Media: {'OK' if cdn_ok else 'FAIL'} ({cdn_code})"
                 )
                 results.append({"index": idx, "strategy": strat, "yt": yt_ok, "ds": ds_ok, "cdn": cdn_ok, "note": note})
                 self.step_result.emit(idx, yt_ok, ds_ok, cdn_ok, note)
@@ -3614,7 +3624,7 @@ class MainWindow(QMainWindow):
             _, s_lbl = self.site_badges[key]
             if ok:
                 ok_count += 1
-                badge_txt = f"OK ({code})" if str(code).startswith("WS ") else f"OK (HTTP {code})"
+                badge_txt = f"OK ({code})" if str(code).startswith(("WS ", "WSS ")) else f"OK (HTTP {code})"
                 s_lbl.setText(badge_txt)
                 s_lbl.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
             else:
