@@ -2,7 +2,8 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.5.2)
+## Возможности (v2.5.3)
+- **Исправления v2.5.3 (YouTube WS, `^google.com` и диагностика конфликтов):** точное исключение `^google.com` в `list-exclude.txt` (разблокирована работа обхода для `*.l.google.com` и `youtube.com`), применение `wssize` (`ws-disorder`/`ws-disorder2`/`ws-fake`) также и к `YoutubeGoogle` (обход жёсткого 16KB-ТСПУ), добавлен `list-google.txt` в QUIC, две новые стратегии `#24–#25` для строгого ТСПУ, повтор запуска при занятом WinDivert в Авто-Тюнинге и предупреждение о конфликтах драйвера Kaspersky `klim6` / активных VPN
 - **Исправление v2.5.2 (Ярлык на рабочем столе):** устранён дубль ярлыка «Unfit Zapret» после установщика Inno Setup (учитывается ярлык в Общем рабочем столе `Public\Desktop`, старый дубликат автоматически удаляется при запуске или обновлении)
 - **Исправления v2.5.1 (Светлая тема Windows и Умный DNS):** принудительная тёмная палитра и кастомная отрисовка чекбоксов/диалогов (исправлен невидимый текст в уведомлениях и незаметные галочки на ПК со светлой темой Windows), безопасное авто-переключение DNS (выключено по умолчанию, остановка таймеров и отмена активного тика при снятии галочки, защита от ложных срабатываний и блокировка случайной прокрутки выпадающих списков колёсиком)
 - **Умный DNS + авто-выбор + авто-переключение:** база из 12 DoH/DoT DNS (`Comss.one`, `Xbox DNS`, `DNS-AI`, `Cloudflare`, `Google`, `AdGuard`, `Control D`, `NextDNS`, `Quad9`, `OpenDNS`, `CleanBrowsing`, `Malw.link`), тест реальной скорости резолвинга по TLS/HTTP2 с проверкой от подмены, авто-выбор самого быстрого рабочего DNS и фоновое авто-переключение при бане провайдером (с оффлайн-защитой, карантином и гистерезисом)
@@ -52,7 +53,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.2.0 --product-version=2.5.2.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.3.0 --product-version=2.5.3.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

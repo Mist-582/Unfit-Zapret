@@ -588,6 +588,8 @@ class AutoTuneWorker(QObject):
         try:
             core.ensure_files_exist()
             core.kill_winws()
+            for cw in core.detect_network_conflicts():
+                self.log_msg.emit(f"[ВНИМАНИЕ] {cw}")
 
             engine_bin = core.get_engine_binary()
             engine_name = engine_bin.name
@@ -639,44 +641,61 @@ class AutoTuneWorker(QObject):
                     else {"start_new_session": True}
                 )
                 proc = None
-                try:
-                    proc = subprocess.Popen(
-                        cmd,
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.PIPE,
-                        cwd=str(core.BIN_DIR),
-                        env=proc_env,
-                        **popen_kw,
-                    )
-                except Exception as e:
-                    self.log_msg.emit(f"  [Ошибка запуска] {e}")
+                aborted = False
+                spawn_err = None
+                for attempt in range(2):
+                    proc = None
+                    spawn_err = None
+                    try:
+                        proc = subprocess.Popen(
+                            cmd,
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE,
+                            cwd=str(core.BIN_DIR),
+                            env=proc_env,
+                            **popen_kw,
+                        )
+                    except Exception as e:
+                        spawn_err = e
+                        break
+
+                    for _ in range(11):
+                        if self._stop_requested:
+                            aborted = True
+                            break
+                        if proc.poll() is not None:
+                            break
+                        time.sleep(0.2)
+
+                    if aborted or proc.poll() is None:
+                        break
+                    if attempt == 0:
+                        core.cleanup_windivert()
+                        if core.IS_LINUX:
+                            core.setup_linux_firewall("443,19294-19344,50000-50100")
+                        time.sleep(0.5)
+
+                if spawn_err is not None:
+                    self.log_msg.emit(f"  [Ошибка запуска] {spawn_err}")
                     results.append({"index": idx, "strategy": strat, "yt": False, "ds": False, "cdn": False, "note": "Ошибка запуска"})
                     self.step_result.emit(idx, False, False, False, "Ошибка запуска")
                     continue
 
-                aborted = False
-                for _ in range(11):
-                    if self._stop_requested:
-                        aborted = True
-                        break
-                    if proc.poll() is not None:
-                        break
-                    time.sleep(0.2)
-
                 if aborted:
                     try:
-                        proc.kill()
-                        proc.wait(timeout=2)
+                        if proc is not None:
+                            proc.kill()
+                            proc.wait(timeout=2)
                     except Exception:
                         pass
                     core.kill_winws()
                     break
 
-                if proc.poll() is not None:
+                if proc is None or proc.poll() is not None:
                     err_txt = ""
                     try:
-                        if proc.stderr:
+                        if proc is not None and proc.stderr:
                             err_txt = proc.stderr.read().decode("utf-8", errors="ignore").strip()
                     except Exception:
                         pass
@@ -691,7 +710,7 @@ class AutoTuneWorker(QObject):
                     continue
 
                 with ThreadPoolExecutor(max_workers=3) as pool:
-                    f_yt = pool.submit(core.check_url, "https://www.youtube.com", 4)
+                    f_yt = pool.submit(core.check_url, "https://www.youtube.com", 6)
                     f_ds = pool.submit(core.check_url, "https://discord.com/api/v10/gateway", 4)
                     media_resolve = ("media.discordapp.net", media_probe_ip) if media_probe_ip else None
                     f_cdn = pool.submit(core.check_url, "https://media.discordapp.net", 4, media_resolve)
@@ -3943,6 +3962,9 @@ class MainWindow(QMainWindow):
                     autorun_log_info += f"\nПоследняя запись автозапуска: {lines[-1]}"
             except Exception:
                 pass
+        conflicts = core.detect_network_conflicts()
+        if conflicts:
+            autorun_log_info += "\n⚠ " + " | ".join(conflicts)
         self.diag_label.setText(f"[{core.get_platform_label()}]  " + "   |   ".join(parts) + autorun_log_info)
 
     def _on_open_work_dir(self):

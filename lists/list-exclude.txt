@@ -165,7 +165,8 @@ daily-cloudcode-pa.googleapis.com
 daily-cloudcode-pa.sandbox.googleapis.com
 aicode.googleapis.com
 antigravity.google
-google.com
+^google.com
+^www.google.com
 deadbydaylight.com
 bhvr.com
 bhvrdbd.com

@@ -54,7 +54,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.5.2"
+APP_VERSION = "2.5.3"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -497,9 +497,10 @@ def get_engine_name() -> str:
 
 
 YOUTUBE_WS_MODES = {
-    "ws-disorder": "WS Disorder (рекомендуемый)",
-    "ws-disorder2": "WS Disorder 2 (альтернатива)",
+    "ws-disorder": "WS YouTube + Googlevideo (рекомендуемый)",
+    "ws-disorder2": "WS Disorder 2 (YouTube + Googlevideo)",
     "ws-fake": "WS Fake + Disorder (строгий ТСПУ)",
+    "ws-gv-only": "Только Googlevideo WS (облегчённый)",
     "disabled": "Выключен",
 }
 
@@ -619,6 +620,16 @@ STRATEGIES: list[dict[str, str]] = [
         "name": "EXP Sferum + STUN2 SeqOvl 480 (Flowseal 2.0)",
         "desc": "Экспериментальный быстрый overlap 480 + Sferum и двойной QUIC для мобильных сетей",
         "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=4 --lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2",
+    },
+    {
+        "name": "[Unfit v2-9] Pure 7-Point Disorder + BadSum (Strict YT)",
+        "desc": "Чистая 7-точечная нарезка SNI + фейк badsum (без tcp_md5, стабильна против 16KB-ТСПУ)",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid,sni={fake_sni}:badsum:repeats=4 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=fake:blob=tls_sferum:badsum:repeats=3 --lua-desync=multidisorder:pos=1,midsld",
+    },
+    {
+        "name": "[Unfit v2-10] AutoTTL-2 + Hostfakesplit Sferum + QUIC v2",
+        "desc": "AutoTTL (-2) + подмена SNI на sferum/ozon с разрезанием midsld для жёстких провайдеров",
+        "args": "--unfit-quic=upgrade --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:ip_autottl=-2,2-12:repeats=5 --lua-desync=hostfakesplit:host={fake_sni}:midhost=midsld:ip_autottl=-2,2-12",
     },
 ]
 
@@ -821,6 +832,41 @@ def get_winws_pids() -> list[int]:
         return [pid for pid, name in iter_processes().items() if _is_engine_proc_name(name)]
     except Exception:
         return []
+
+
+def detect_network_conflicts() -> list[str]:
+    if not IS_WINDOWS:
+        return []
+    warnings: list[str] = []
+    try:
+        res_drv = subprocess.run(
+            ["sc.exe", "query", "klim6"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=3,
+            **_subproc_hidden_kwargs(),
+        )
+        if "RUNNING" in (res_drv.stdout or "").upper():
+            warnings.append(
+                "Активен драйвер Kaspersky NDIS Filter (klim6) — он может ломать пакеты winws2 даже после закрытия Kaspersky (помогает отключение проверки HTTPS или перезагрузка после удаления)."
+            )
+    except Exception:
+        pass
+    try:
+        procs = set(iter_processes().values())
+        vpn_hits = sorted(
+            p for p in ("thronecore.exe", "sing-box.exe", "xray.exe", "v2ray.exe", "wireguard.exe", "openvpn.exe", "amneziawg.exe")
+            if p in procs
+        )
+        if vpn_hits:
+            warnings.append(
+                f"Обнаружен активный VPN/туннель ({', '.join(vpn_hits)}): результаты тестов и работа обхода могут искажаться."
+            )
+    except Exception:
+        pass
+    return warnings
 
 
 def cleanup_linux_firewall() -> None:
@@ -1427,6 +1473,7 @@ def _build_youtube_ws_profile(ws_mode: str) -> list[str]:
             "--lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5",
             "--lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
         ],
+        "ws-gv-only": ["--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"],
     }[ws_mode]
     return [
         "--name=GooglevideoWS",
@@ -1523,6 +1570,7 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         "--filter-udp=443",
         f"--hostlist={(LISTS_DIR / 'list-general.txt').as_posix()}",
         f"--hostlist={(LISTS_DIR / 'list-general-user.txt').as_posix()}",
+        f"--hostlist={(LISTS_DIR / 'list-google.txt').as_posix()}",
         "--import=h",
         "--out-range=-n5",
         "--payload=quic_initial",
@@ -1530,6 +1578,20 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         "--new",
         *_build_discord_voice_profiles(udp_mode, udp_voice_filter, config),
     ]
+
+    yt_full_ws = ws_mode in ("ws-disorder", "ws-disorder2", "ws-fake")
+    yt_google_ws = (
+        [
+            "--payload=all",
+            "--in-range=-s1",
+            "--lua-desync=wssize_first_retry",
+            "--lua-desync=wssize_compensate",
+            "--in-range=x",
+            "--lua-desync=wssize:wsize=1:scale=1",
+        ]
+        if yt_full_ws
+        else []
+    )
 
     args.extend([
         "--name=DiscordMedia",
@@ -1551,6 +1613,7 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--hostlist={(LISTS_DIR / 'list-google.txt').as_posix()}",
         f"--hostlist={(LISTS_DIR / 'list-gemini.txt').as_posix()}",
         "--import=h",
+        *yt_google_ws,
         "--out-range=-d5",
         *strat_parts,
         "--new",
