@@ -54,7 +54,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.5.2"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -1901,11 +1901,74 @@ def _ps_quote(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
+def get_public_desktop_dir() -> Optional[Path]:
+    if not IS_WINDOWS:
+        return None
+    pub_env = os.environ.get("PUBLIC", "").strip()
+    if pub_env:
+        cand = Path(pub_env) / "Desktop"
+        if cand.is_dir():
+            return cand
+    rc, out, _ = _run_powershell("Write-Output ([Environment]::GetFolderPath('CommonDesktopDirectory'))", timeout=5)
+    if rc == 0 and out:
+        p = Path(out.splitlines()[-1].strip())
+        if p.exists():
+            return p
+    return None
+
+
+def find_existing_desktop_shortcuts() -> list[Path]:
+    found: list[Path] = []
+    seen: set[str] = set()
+    if IS_WINDOWS:
+        dirs = [get_desktop_dir()]
+        pub = get_public_desktop_dir()
+        if pub is not None:
+            dirs.append(pub)
+        for d in dirs:
+            lnk = d / "Unfit Zapret.lnk"
+            if lnk.is_file():
+                try:
+                    key = str(lnk.resolve()).lower()
+                except OSError:
+                    key = str(lnk).lower()
+                if key not in seen:
+                    seen.add(key)
+                    found.append(lnk)
+    else:
+        df = get_desktop_dir() / "Unfit-Zapret.desktop"
+        if df.is_file():
+            found.append(df)
+    return found
+
+
+def _is_inno_installed() -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        return any(WORK_DIR.glob("unins*.exe"))
+    except OSError:
+        return False
+
+
 def create_desktop_shortcut(
     target_exe: Optional[Path] = None,
     desktop_dir: Optional[Path] = None,
 ) -> tuple[bool, str]:
-    desk = desktop_dir or get_desktop_dir()
+    user_desk = get_desktop_dir()
+    pub_desk = get_public_desktop_dir() if (IS_WINDOWS and desktop_dir is None) else None
+    dedup_user_lnk: Optional[Path] = None
+    if desktop_dir is not None:
+        desk = desktop_dir
+    elif (
+        pub_desk is not None
+        and (pub_desk / "Unfit Zapret.lnk").is_file()
+        and str(pub_desk.resolve()).lower() != str(user_desk.resolve()).lower()
+    ):
+        desk = pub_desk
+        dedup_user_lnk = user_desk / "Unfit Zapret.lnk"
+    else:
+        desk = user_desk
     desk.mkdir(parents=True, exist_ok=True)
 
     if IS_WINDOWS:
@@ -1937,7 +2000,12 @@ def create_desktop_shortcut(
         )
         rc, _, err = _run_powershell(ps, timeout=10)
         if rc == 0 and lnk_path.is_file():
-            return True, f"Ярлык создан на рабочем столе: {lnk_path}"
+            if dedup_user_lnk is not None and dedup_user_lnk.is_file():
+                try:
+                    dedup_user_lnk.unlink()
+                except OSError:
+                    pass
+            return True, f"Ярлык обновлён на рабочем столе: {lnk_path}" if dedup_user_lnk else f"Ярлык создан на рабочем столе: {lnk_path}"
         return False, f"Не удалось создать ярлык: {err or 'ошибка WScript.Shell'}"
 
     desktop_file = desk / "Unfit-Zapret.desktop"
@@ -1979,16 +2047,31 @@ def ensure_installed_and_shortcut() -> list[str]:
     ok_inst, target, msg_inst = install_binary_to_work_dir()
     if msg_inst:
         notes.append(msg_inst)
-    cfg = load_config()
-    if not cfg.get("desktop_shortcut_created", False):
-        ok_lnk, msg_lnk = create_desktop_shortcut(target if ok_inst else None)
-        if ok_lnk:
-            cfg["desktop_shortcut_created"] = True
+
+    user_lnk = get_desktop_dir() / "Unfit Zapret.lnk"
+    pub = get_public_desktop_dir()
+    if pub is not None:
+        pub_lnk = pub / "Unfit Zapret.lnk"
+        try:
+            distinct_dirs = str(pub.resolve()).lower() != str(user_lnk.parent.resolve()).lower()
+        except OSError:
+            distinct_dirs = str(pub).lower() != str(user_lnk.parent).lower()
+        if distinct_dirs and pub_lnk.is_file() and user_lnk.is_file():
             try:
-                save_config(cfg)
+                user_lnk.unlink()
+                notes.append("Удалён дубликат ярлыка на рабочем столе.")
             except OSError:
                 pass
-        notes.append(msg_lnk)
+
+    cfg = load_config()
+    if not cfg.get("desktop_shortcut_created", False):
+        if find_existing_desktop_shortcuts() or _is_inno_installed():
+            update_config({"desktop_shortcut_created": True})
+        else:
+            ok_lnk, msg_lnk = create_desktop_shortcut(target if ok_inst else None)
+            if ok_lnk:
+                update_config({"desktop_shortcut_created": True})
+            notes.append(msg_lnk)
     return notes
 
 

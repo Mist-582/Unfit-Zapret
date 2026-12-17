@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "2.5.1"
+  #define MyAppVersion "2.5.2"
 #endif
 #ifndef MyDistDir
   #define MyDistDir "..\_nuitka_out\zapret_manager.dist"
@@ -62,6 +62,9 @@ Source: "lists\*-user.txt"; DestDir: "{app}\lists"; Flags: onlyifdoesntexist
 Source: "app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+
+[InstallDelete]
+Type: files; Name: "{userdesktop}\Unfit Zapret.lnk"; Tasks: desktopicon
 
 [Icons]
 Name: "{autoprograms}\Unfit Zapret"; Filename: "{app}\Unfit-Zapret.exe"; WorkingDir: "{app}"
