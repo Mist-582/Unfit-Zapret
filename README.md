@@ -2,7 +2,8 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.5.0)
+## Возможности (v2.5.1)
+- **Исправления v2.5.1 (Светлая тема Windows и Умный DNS):** принудительная тёмная палитра и кастомная отрисовка чекбоксов/диалогов (исправлен невидимый текст в уведомлениях и незаметные галочки на ПК со светлой темой Windows), безопасное авто-переключение DNS (выключено по умолчанию, остановка таймеров и отмена активного тика при снятии галочки, защита от ложных срабатываний и блокировка случайной прокрутки выпадающих списков колёсиком)
 - **Умный DNS + авто-выбор + авто-переключение:** база из 12 DoH/DoT DNS (`Comss.one`, `Xbox DNS`, `DNS-AI`, `Cloudflare`, `Google`, `AdGuard`, `Control D`, `NextDNS`, `Quad9`, `OpenDNS`, `CleanBrowsing`, `Malw.link`), тест реальной скорости резолвинга по TLS/HTTP2 с проверкой от подмены, авто-выбор самого быстрого рабочего DNS и фоновое авто-переключение при бане провайдером (с оффлайн-защитой, карантином и гистерезисом)
 - **Личная БД незаблокированных IP с автосинхронизацией (`lists/unfit-ip-db.json`):** расширенные проверенные пулы IP для картинок Discord (`28` IP), превью YouTube (`24` IP), Dead by Daylight CloudFront/Cloudflare (`22` IP) и STUN-серверов, автоматическая синхронизация с GitHub и проверка работоспособности по TLS SNI
 - **Расширенное управление Discord Voice и отдельная стратегия Discord:** 7 профилей голоса (`Низкий пинг AutoTTL + Light Fake`, `Сбалансированный`, `Чистый UDPLen`, `Лёгкий Zero-Fake`, `Анти-отвал WebRTC/DTLS`, `BadSum Fake`, `Классический`), диапазон `EXTENDED` (`50000–50500`), ручная настройка `repeats` / `ip_ttl`, отдельная TCP-стратегия только для Discord без влияния на YouTube и живой тест пинга/джиттера по UDP STUN
@@ -50,7 +51,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.0.0 --product-version=2.5.0.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.1.0 --product-version=2.5.1.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 

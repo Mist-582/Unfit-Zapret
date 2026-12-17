@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from PyQt6.QtCore import (
+    QEvent,
     QObject,
     QPointF,
     QRectF,
@@ -52,6 +53,7 @@ from PyQt6.QtGui import (
     QLinearGradient,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QPixmap,
     QPolygonF,
@@ -76,12 +78,14 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
+    QProxyStyle,
     QPushButton,
     QRadioButton,
     QScrollArea,
     QScrollBar,
     QSpinBox,
     QStackedWidget,
+    QStyle,
     QSystemTrayIcon,
     QTableWidget,
     QTableWidgetItem,
@@ -786,6 +790,113 @@ class SmoothScrollArea(QScrollArea):
         vbar.setValue(nxt)
 
 
+def _build_dark_palette() -> QPalette:
+    pal = QPalette()
+    roles = {
+        QPalette.ColorRole.Window: "#100918",
+        QPalette.ColorRole.WindowText: "#F3EEFA",
+        QPalette.ColorRole.Base: "#0D0814",
+        QPalette.ColorRole.AlternateBase: "#170E24",
+        QPalette.ColorRole.ToolTipBase: "#1A0F29",
+        QPalette.ColorRole.ToolTipText: "#F8F5FF",
+        QPalette.ColorRole.PlaceholderText: "#8B7C9E",
+        QPalette.ColorRole.Text: "#F3EEFA",
+        QPalette.ColorRole.Button: "#1E132C",
+        QPalette.ColorRole.ButtonText: "#F3EEFA",
+        QPalette.ColorRole.BrightText: "#FFFFFF",
+        QPalette.ColorRole.Link: "#F472B6",
+        QPalette.ColorRole.Highlight: "#BE123C",
+        QPalette.ColorRole.HighlightedText: "#FFFFFF",
+    }
+    for role, hx in roles.items():
+        pal.setColor(role, QColor(hx))
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        pal.setColor(QPalette.ColorGroup.Disabled, role, QColor("#6B5B7B"))
+    return pal
+
+
+class DemonDarkStyle(QProxyStyle):
+    def __init__(self):
+        super().__init__("Fusion")
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric in (
+            QStyle.PixelMetric.PM_IndicatorWidth,
+            QStyle.PixelMetric.PM_IndicatorHeight,
+            QStyle.PixelMetric.PM_ExclusiveIndicatorWidth,
+            QStyle.PixelMetric.PM_ExclusiveIndicatorHeight,
+        ):
+            return 17
+        return super().pixelMetric(metric, option, widget)
+
+    def drawPrimitive(self, element, option, painter, widget=None):
+        if element == QStyle.PrimitiveElement.PE_IndicatorCheckBox:
+            r = QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5)
+            enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
+            checked = bool(option.state & QStyle.StateFlag.State_On)
+            hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            if checked:
+                fill = QColor("#E11D48" if enabled else "#5B2135")
+                border = QColor("#FB7185" if enabled else "#7F4B5D")
+            else:
+                fill = QColor("#120A1E" if enabled else "#181022")
+                border = QColor("#FF1E42" if (hovered and enabled) else ("#6D3B82" if enabled else "#3A2745"))
+            painter.setBrush(fill)
+            painter.setPen(QPen(border, 1.5))
+            painter.drawRoundedRect(r, 4.0, 4.0)
+            if checked:
+                ck = QPen(QColor("#FFFFFF" if enabled else "#D1C4D9"), 2.1)
+                ck.setCapStyle(Qt.PenCapStyle.RoundCap)
+                ck.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(ck)
+                painter.drawPolyline(
+                    QPolygonF([
+                        QPointF(r.left() + r.width() * 0.22, r.top() + r.height() * 0.52),
+                        QPointF(r.left() + r.width() * 0.44, r.top() + r.height() * 0.74),
+                        QPointF(r.left() + r.width() * 0.80, r.top() + r.height() * 0.28),
+                    ])
+                )
+            painter.restore()
+            return
+        if element == QStyle.PrimitiveElement.PE_IndicatorRadioButton:
+            r = QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5)
+            enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
+            checked = bool(option.state & QStyle.StateFlag.State_On)
+            hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            if checked:
+                fill = QColor("#2D0B1D" if enabled else "#1F1224")
+                border = QColor("#FB7185" if enabled else "#6B4258")
+            else:
+                fill = QColor("#120A1E" if enabled else "#181022")
+                border = QColor("#FF1E42" if (hovered and enabled) else ("#6D3B82" if enabled else "#3A2745"))
+            painter.setBrush(fill)
+            painter.setPen(QPen(border, 1.5))
+            painter.drawEllipse(r)
+            if checked:
+                painter.setBrush(QColor("#FBBF24" if enabled else "#A88B4A"))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.drawEllipse(r.adjusted(4.0, 4.0, -4.0, -4.0))
+            painter.restore()
+            return
+        super().drawPrimitive(element, option, painter, widget)
+
+
+class _NoWheelFilter(QObject):
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Wheel:
+            if isinstance(obj, QComboBox) and not obj.view().isVisible():
+                event.ignore()
+                return True
+            if isinstance(obj, QSpinBox) and not obj.hasFocus():
+                event.ignore()
+                return True
+        return super().eventFilter(obj, event)
+
+
 APP_STYLESHEET = """
 QMainWindow {
     background-color: #08060D;
@@ -798,6 +909,61 @@ QWidget {
     color: #F3EEFA;
     font-family: 'Segoe UI', Arial, sans-serif;
     font-size: 13px;
+}
+
+QDialog, QMessageBox {
+    background-color: #12091B;
+    color: #F3EEFA;
+}
+
+QMessageBox QLabel {
+    color: #F3EEFA;
+    background-color: transparent;
+    font-size: 13px;
+}
+
+QToolTip {
+    background-color: #1A0F29;
+    color: #F8F5FF;
+    border: 1px solid #7C3AED;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+QPushButton {
+    background-color: #241536;
+    color: #F8F5FF;
+    border: 1px solid #5B2A6B;
+    border-radius: 8px;
+    padding: 7px 16px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: #3A1944;
+    border-color: #FF1E42;
+    color: #FFFFFF;
+}
+QPushButton:pressed {
+    background-color: #9F1239;
+    border-color: #FB7185;
+    color: #FFFFFF;
+}
+QPushButton:disabled {
+    background-color: #1A1024;
+    border-color: #2E1A3B;
+    color: #6B5B7B;
+}
+
+QMessageBox QPushButton, QDialogButtonBox QPushButton {
+    min-width: 82px;
+    padding: 7px 18px;
+}
+QMessageBox QPushButton:default, QDialogButtonBox QPushButton:default {
+    background-color: #7C3AED;
+    border-color: #A855F7;
+    color: #FFFFFF;
 }
 
 QScrollArea, QScrollArea > QWidget > QWidget {
@@ -999,10 +1165,6 @@ QRadioButton, QCheckBox {
     spacing: 8px;
     font-size: 13px;
 }
-QRadioButton::indicator, QCheckBox::indicator {
-    width: 16px;
-    height: 16px;
-}
 
 QTableWidget {
     background-color: rgba(13, 8, 20, 220);
@@ -1153,6 +1315,7 @@ class MainWindow(QMainWindow):
             core.ensure_tg_secret(cfg_init)
             core.save_config(cfg_init)
 
+        self._no_wheel_filter = _NoWheelFilter(self)
         self._build_ui()
         self._apply_theme_cursors(self)
         self._setup_tray()
@@ -1187,10 +1350,12 @@ class MainWindow(QMainWindow):
             cb.setCursor(self.cursors["pointer"])
         for cmb in widget.findChildren(QComboBox):
             cmb.setCursor(self.cursors["pointer"])
+            cmb.installEventFilter(self._no_wheel_filter)
             if cmb.view():
                 cmb.view().setCursor(self.cursors["pointer"])
         for sb in widget.findChildren(QSpinBox):
             sb.setCursor(self.cursors["pointer"])
+            sb.installEventFilter(self._no_wheel_filter)
         for le in widget.findChildren(QLineEdit):
             le.setCursor(self.cursors["ibeam"])
         for te in widget.findChildren(QPlainTextEdit):
@@ -2244,7 +2409,12 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "dns_watchdog_timer"):
             return
         cur = cfg or core.load_config()
-        sec = max(20, min(300, int(cur.get("dns_failover_interval_sec", 45) or 45)))
+        if not cur.get("dns_enabled") or not cur.get("dns_auto_failover", False):
+            self.dns_watchdog_timer.stop()
+            if hasattr(self, "_dns_recheck_timer"):
+                self._dns_recheck_timer.stop()
+            return
+        sec = max(30, min(300, int(cur.get("dns_failover_interval_sec", 60) or 60)))
         if self.dns_watchdog_timer.interval() != sec * 1000 or not self.dns_watchdog_timer.isActive():
             self.dns_watchdog_timer.start(sec * 1000)
 
@@ -2426,7 +2596,7 @@ class MainWindow(QMainWindow):
         wd = st.get("watchdog") or {}
         if hasattr(self, "chk_dns_failover"):
             self.chk_dns_failover.blockSignals(True)
-            self.chk_dns_failover.setChecked(bool(cfg.get("dns_auto_failover", True)))
+            self.chk_dns_failover.setChecked(bool(cfg.get("dns_auto_failover", False)))
             self.chk_dns_failover.blockSignals(False)
         if hasattr(self, "combo_dns_provider"):
             want_mode = cfg.get("dns_mode", "auto")
@@ -2474,6 +2644,13 @@ class MainWindow(QMainWindow):
     def _on_dns_failover_toggled(self, checked: bool):
         cfg = core.update_config({"dns_auto_failover": bool(checked)})
         self._cfg_cache = cfg
+        if not checked:
+            self.dns_watchdog_timer.stop()
+            self._dns_recheck_timer.stop()
+            core.cancel_dns_watchdog()
+            self._refresh_dns_ai_ui()
+        else:
+            self._update_dns_watchdog_timer(cfg)
         self.append_log(f"Авто-переключение DNS при бане: {'ВКЛ' if checked else 'ВЫКЛ'}")
 
     def _on_dns_provider_combo_changed(self):
@@ -2509,6 +2686,7 @@ class MainWindow(QMainWindow):
         self._dns_user_busy = False
         self._set_dns_controls_enabled(True)
         self._refresh_dns_ai_ui()
+        self._update_dns_watchdog_timer()
         ok_call, payload = res
         if ok_call:
             if isinstance(payload, tuple) and len(payload) >= 2:
@@ -2571,6 +2749,7 @@ class MainWindow(QMainWindow):
             if working:
                 lines.append(f"\nЛучший DNS сейчас: {working[0]['name']} ({working[0]['latency_ms']} мс). Нажмите «Включить».")
         self._refresh_dns_ai_ui()
+        self._update_dns_watchdog_timer()
         QMessageBox.information(self, "Результаты теста DNS", "\n".join(lines[:14]))
 
     def _on_sync_ip_db(self):
@@ -2611,7 +2790,8 @@ class MainWindow(QMainWindow):
         if self._dns_watchdog_busy or self._dns_user_busy:
             return
         cfg = core.load_config()
-        if not cfg.get("dns_enabled") or not cfg.get("dns_auto_failover", True):
+        if not cfg.get("dns_enabled") or not cfg.get("dns_auto_failover", False):
+            self._update_dns_watchdog_timer(cfg)
             return
         self._dns_watchdog_busy = True
         self._run_bg(core.dns_watchdog_tick, self._after_dns_watchdog_tick)
@@ -3866,7 +4046,8 @@ def main():
         sys.exit(0)
 
     app = QApplication(sys.argv)
-    app.setStyle("Fusion")
+    app.setStyle(DemonDarkStyle())
+    app.setPalette(_build_dark_palette())
     app.setApplicationName(APP_TITLE)
     ico_file = core.WORK_DIR / "app_icon.ico"
     if not ico_file.is_file():

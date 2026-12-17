@@ -54,7 +54,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.5.1"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -1021,8 +1021,8 @@ def default_config() -> dict:
         "dns_enabled": False,
         "dns_mode": "auto",
         "dns_active_provider": "",
-        "dns_auto_failover": True,
-        "dns_failover_interval_sec": 45,
+        "dns_auto_failover": False,
+        "dns_failover_interval_sec": 60,
     }
 
 
@@ -1079,7 +1079,7 @@ def load_config() -> dict:
                 if isinstance(data.get("dns_auto_failover"), bool):
                     cfg["dns_auto_failover"] = data["dns_auto_failover"]
                 if isinstance(data.get("dns_failover_interval_sec"), int):
-                    cfg["dns_failover_interval_sec"] = max(20, min(300, data["dns_failover_interval_sec"]))
+                    cfg["dns_failover_interval_sec"] = max(30, min(300, data["dns_failover_interval_sec"]))
         except Exception:
             pass
     # Авто-миграция конфига v1 (--dpi-desync=) на синтаксис zapret2 (--lua-desync=)
@@ -3025,6 +3025,7 @@ def _probe_single_doh_ip(ip: str, doh_template: str, doh_host: str, wire_q: byte
     ctx = ssl.create_default_context()
     http_status = 0
     err_msg = ""
+    retry_h2 = False
     try:
         conn = _PinnedHTTPSConnection(doh_host, ip, port=443, timeout=timeout, context=ctx)
         conn.request(
@@ -3045,13 +3046,16 @@ def _probe_single_doh_ip(ip: str, doh_template: str, doh_host: str, wire_q: byte
         if http_status == 200:
             ok, ans, err = _parse_dns_wire_a_records(body, expected_txid=txid)
             return ok, int((time.monotonic() - started) * 1000), ans, err, ok
+    except (http.client.RemoteDisconnected, http.client.BadStatusLine) as e:
+        err_msg = str(e)
+        retry_h2 = True
     except Exception as e:
         err_msg = str(e)
         if http_status == 0:
             return False, 0, [], err_msg, False
 
     # Повтор через curl --http2 или ALPN h2-зонд для HTTP/2-only DoH серверов
-    if http_status in (400, 405, 415, 426, 505):
+    if retry_h2 or http_status in (400, 405, 415, 426, 505):
         try:
             started_c = time.monotonic()
             res = subprocess.run(
@@ -3074,11 +3078,11 @@ def _probe_single_doh_ip(ip: str, doh_template: str, doh_host: str, wire_q: byte
                 return ok, int((time.monotonic() - started_c) * 1000), ans, err, ok
         except Exception:
             pass
-        if http_status in (426, 505):
+        if retry_h2 or http_status in (400, 426, 505):
             ok_h2, ms_h2, err_h2 = _probe_h2_alpn_fallback(ip, doh_host, timeout=min(timeout, 2.5))
             if ok_h2:
                 return True, max(ms_h2, int((time.monotonic() - started) * 1000)), [], "", False
-            return False, 0, [], err_h2 or f"HTTP {http_status}", False
+            return False, 0, [], err_h2 or err_msg or f"HTTP {http_status}", False
     return False, 0, [], err_msg or f"HTTP {http_status}", False
 
 
@@ -3091,6 +3095,24 @@ def _probe_dot_handshake(ip: str, dot_host: str, timeout: float) -> bool:
                 return True
     except OSError:
         return False
+
+
+def _probe_udp_dns_ip(ip: str, wire_q: bytes, txid: int, timeout: float = 2.5) -> tuple[bool, int, list[str], str]:
+    t0 = time.monotonic()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(timeout)
+        sock.sendto(wire_q, (ip, 53))
+        resp, _ = sock.recvfrom(2048)
+        ok, ans, err = _parse_dns_wire_a_records(resp, expected_txid=txid)
+        return ok, int((time.monotonic() - t0) * 1000), ans, err
+    except Exception as e:
+        return False, 0, [], str(e)
+    finally:
+        try:
+            sock.close()
+        except Exception:
+            pass
 
 
 def probe_dns_provider(provider: dict, test_domain: str = "discord.com", timeout: float = 3.0) -> dict:
@@ -3344,9 +3366,9 @@ def _detect_provider_for_ips(ips: list[str], state: dict) -> Optional[dict]:
 DNS_OP_LOCK = threading.Lock()
 _DNS_STATE_LOCK = threading.Lock()
 _dns_generation = 0
-DNS_FAILOVER_THRESHOLD = 2
-DNS_FAILOVER_COOLDOWN_SEC = 90.0
-DNS_PROVIDER_QUARANTINE_SEC = 600.0
+DNS_FAILOVER_THRESHOLD = 3
+DNS_FAILOVER_COOLDOWN_SEC = 300.0
+DNS_PROVIDER_QUARANTINE_SEC = 900.0
 _dns_watchdog_state = {
     "consec_failures": 0,
     "last_switch_ts": 0.0,
@@ -3369,6 +3391,16 @@ def get_dns_watchdog_snapshot() -> dict:
             "last_event": _dns_watchdog_state["last_event"],
             "quarantined": [k for k, v in _dns_watchdog_state["quarantine_until"].items() if v > time.monotonic()],
         }
+
+
+def cancel_dns_watchdog() -> None:
+    global _dns_generation
+    with DNS_OP_LOCK:
+        _dns_generation += 1
+    with _DNS_STATE_LOCK:
+        _dns_watchdog_state["consec_failures"] = 0
+        _dns_watchdog_state["last_status"] = "idle"
+        _dns_watchdog_state["last_event"] = ""
 
 
 def get_dns_status() -> dict:
@@ -3419,7 +3451,7 @@ def get_dns_status() -> dict:
                 "mode": "Win11 DoH",
                 "template": tpl,
                 "build": build,
-                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "auto_failover": bool(cfg.get("dns_auto_failover", False)),
                 "dns_mode": cfg.get("dns_mode", "auto"),
                 "watchdog": watchdog,
             }
@@ -3450,7 +3482,7 @@ def get_dns_status() -> dict:
                 "mode": "Win10 DNS",
                 "template": (prov.get("doh_template") if prov else "") or "",
                 "build": build,
-                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "auto_failover": bool(cfg.get("dns_auto_failover", False)),
                 "dns_mode": cfg.get("dns_mode", "auto"),
                 "watchdog": watchdog,
             }
@@ -3469,7 +3501,7 @@ def get_dns_status() -> dict:
                 "mode": "DNS-AI Client",
                 "template": DNS_AI_TEMPLATE,
                 "build": build,
-                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "auto_failover": bool(cfg.get("dns_auto_failover", False)),
                 "dns_mode": cfg.get("dns_mode", "auto"),
                 "watchdog": watchdog,
             }
@@ -3480,7 +3512,7 @@ def get_dns_status() -> dict:
             "mode": "Win10 DNS",
             "template": "",
             "build": build,
-            "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+            "auto_failover": bool(cfg.get("dns_auto_failover", False)),
             "dns_mode": cfg.get("dns_mode", "auto"),
             "watchdog": watchdog,
         }
@@ -3498,7 +3530,7 @@ def get_dns_status() -> dict:
                 "mode": "DoT (resolved)",
                 "template": (prov.get("dot_host") if prov else DNS_AI_TLS_HOST) or "",
                 "build": 0,
-                "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+                "auto_failover": bool(cfg.get("dns_auto_failover", False)),
                 "dns_mode": cfg.get("dns_mode", "auto"),
                 "watchdog": watchdog,
             }
@@ -3509,7 +3541,7 @@ def get_dns_status() -> dict:
         "mode": "DoT",
         "template": "",
         "build": 0,
-        "auto_failover": bool(cfg.get("dns_auto_failover", True)),
+        "auto_failover": bool(cfg.get("dns_auto_failover", False)),
         "dns_mode": cfg.get("dns_mode", "auto"),
         "watchdog": watchdog,
     }
@@ -3673,7 +3705,7 @@ def enable_dns(
     with DNS_OP_LOCK:
         if _expected_gen is not None:
             cur_cfg_chk = load_config()
-            if _expected_gen != _dns_generation or not cur_cfg_chk.get("dns_enabled") or not cur_cfg_chk.get("dns_auto_failover", True):
+            if _expected_gen != _dns_generation or not cur_cfg_chk.get("dns_enabled") or not cur_cfg_chk.get("dns_auto_failover", False):
                 return False, "aborted_stale", get_dns_status()
         if not _from_watchdog:
             _dns_generation += 1
@@ -3777,7 +3809,7 @@ def dns_watchdog_tick(
         return {"action": "busy"}
     try:
         cfg = load_config()
-        if not cfg.get("dns_enabled") or not cfg.get("dns_auto_failover", True):
+        if not cfg.get("dns_enabled") or not cfg.get("dns_auto_failover", False):
             with _DNS_STATE_LOCK:
                 _dns_watchdog_state["consec_failures"] = 0
                 _dns_watchdog_state["last_status"] = "idle"
@@ -3787,17 +3819,27 @@ def dns_watchdog_tick(
     finally:
         DNS_OP_LOCK.release()
 
-    if not active_id or active_id == "auto":
+    st_live: Optional[dict] = None
+    if probe_fn is None and apply_fn is None:
         st_live = get_dns_status()
+        if not st_live.get("enabled"):
+            with _DNS_STATE_LOCK:
+                _dns_watchdog_state["consec_failures"] = 0
+                _dns_watchdog_state["last_status"] = "idle"
+            return {"action": "noop", "reason": "os_dns_disabled"}
+
+    if not active_id or active_id == "auto":
+        if st_live is None:
+            st_live = get_dns_status()
         active_id = st_live.get("provider_id") or ""
     active_prov = get_dns_provider_by_id(active_id) if active_id else None
     if active_prov is None:
         return {"action": "noop", "reason": "no_active_provider"}
 
-    do_probe = probe_fn or (lambda p, dom="discord.com", t=2.5: probe_dns_provider(p, test_domain=dom, timeout=t))
+    do_probe = probe_fn or (lambda p, dom="discord.com", t=4.5: probe_dns_provider(p, test_domain=dom, timeout=t))
     now = time.monotonic()
 
-    r1 = do_probe(active_prov, "discord.com", 2.5)
+    r1 = do_probe(active_prov, "discord.com", 4.5)
     if r1.get("ok"):
         if _dns_generation != start_gen:
             return {"action": "aborted_stale"}
@@ -3810,7 +3852,7 @@ def dns_watchdog_tick(
         return {"action": "healthy", "provider_id": active_id, "latency_ms": lat_val}
 
     # Вторая контрольная проверка по другому домену (исключаем разовый сбой на discord.com)
-    r2 = do_probe(active_prov, "youtube.com", 2.5)
+    r2 = do_probe(active_prov, "cloudflare.com", 4.5)
     if r2.get("ok"):
         if _dns_generation != start_gen:
             return {"action": "aborted_stale"}
@@ -3822,6 +3864,22 @@ def dns_watchdog_tick(
             _dns_watchdog_state["last_latency_ms"] = lat_val
         return {"action": "healthy", "provider_id": active_id, "latency_ms": lat_val}
 
+    # На Windows 10 (обычный UDP/53 DNS) DoH может быть недоступен, пока сам 53-й порт работает исправно
+    if probe_fn is None and IS_WINDOWS and get_windows_build_number() < 22000 and active_id != "dns_ai":
+        v4_udp, _, _ = _resolve_provider_endpoints(active_prov, allow_network=False)
+        txid_u, q_u = _build_dns_wire_query("discord.com")
+        for ip_u in v4_udp[:2]:
+            ok_u, ms_u, _, _ = _probe_udp_dns_ip(ip_u, q_u, txid_u, timeout=2.5)
+            if ok_u:
+                if _dns_generation != start_gen:
+                    return {"action": "aborted_stale"}
+                with _DNS_STATE_LOCK:
+                    _dns_watchdog_state["last_check_ts"] = now
+                    _dns_watchdog_state["consec_failures"] = 0
+                    _dns_watchdog_state["last_status"] = "ok"
+                    _dns_watchdog_state["last_latency_ms"] = int(ms_u)
+                return {"action": "healthy", "provider_id": active_id, "latency_ms": int(ms_u)}
+
     # Оффлайн-защита: проверяем до 5 разнообразных резервных DNS
     all_provs = [p for p in get_dns_providers() if p.get("id") != active_id]
     sanity_ids = ("cloudflare", "google", "comss", "xbox_dns", "adguard", "controld", "nextdns")
@@ -3832,7 +3890,7 @@ def dns_watchdog_tick(
     alive_backups: list[dict] = []
     if backups_to_check:
         with ThreadPoolExecutor(max_workers=len(backups_to_check)) as pool:
-            futs = [pool.submit(do_probe, bp, "discord.com", 2.5) for bp in backups_to_check]
+            futs = [pool.submit(do_probe, bp, "discord.com", 4.0) for bp in backups_to_check]
             for fut in as_completed(futs):
                 try:
                     bres = fut.result()
@@ -3844,7 +3902,8 @@ def dns_watchdog_tick(
     if _dns_generation != start_gen:
         return {"action": "aborted_stale"}
 
-    if not alive_backups:
+    min_needed = 2 if len(backups_to_check) >= 2 else 1
+    if len(alive_backups) < min_needed:
         with _DNS_STATE_LOCK:
             _dns_watchdog_state["last_check_ts"] = now
             _dns_watchdog_state["consec_failures"] = 0
@@ -3858,7 +3917,7 @@ def dns_watchdog_tick(
         fail_cnt = _dns_watchdog_state["consec_failures"]
         if fail_cnt < DNS_FAILOVER_THRESHOLD:
             _dns_watchdog_state["last_status"] = "warning"
-            return {"action": "warning", "failures": fail_cnt, "recheck_sec": 8}
+            return {"action": "warning", "failures": fail_cnt, "recheck_sec": 15}
         last_sw = _dns_watchdog_state["last_switch_ts"]
         elapsed_sw = now - last_sw
         if last_sw > 0 and elapsed_sw < DNS_FAILOVER_COOLDOWN_SEC:
@@ -3872,7 +3931,7 @@ def dns_watchdog_tick(
     remaining = [p for p in all_provs if p.get("id") not in checked_ids]
     if remaining:
         with ThreadPoolExecutor(max_workers=min(6, len(remaining))) as pool:
-            futs = [pool.submit(do_probe, rp, "discord.com", 2.5) for rp in remaining]
+            futs = [pool.submit(do_probe, rp, "discord.com", 4.0) for rp in remaining]
             for fut in as_completed(futs):
                 try:
                     r_cand = fut.result()
@@ -3898,7 +3957,7 @@ def dns_watchdog_tick(
 
     with DNS_OP_LOCK:
         cur_cfg = load_config()
-        if _dns_generation != start_gen or not cur_cfg.get("dns_enabled") or not cur_cfg.get("dns_auto_failover", True):
+        if _dns_generation != start_gen or not cur_cfg.get("dns_enabled") or not cur_cfg.get("dns_auto_failover", False):
             return {"action": "aborted_stale"}
 
     do_apply = apply_fn or (lambda pid: enable_dns(pid, auto_probe=False, _from_watchdog=True, _expected_gen=start_gen))
