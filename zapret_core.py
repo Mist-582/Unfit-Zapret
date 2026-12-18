@@ -54,7 +54,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.5.5"
+APP_VERSION = "2.5.6"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -983,21 +983,44 @@ def setup_linux_firewall(udp_ports: str) -> tuple[bool, str]:
 
 def kill_winws(timeout: float = 3.0, unload_driver: bool = True) -> bool:
     if IS_WINDOWS:
-        if not is_winws_running():
+        if is_winws_running():
+            for svc in ("zapret", "winws", "winws2"):
+                try:
+                    subprocess.run(
+                        ["sc.exe", "stop", svc],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=CREATE_NO_WINDOW,
+                        timeout=2,
+                    )
+                except Exception:
+                    pass
+            for img in ("winws2.exe", "winws.exe"):
+                try:
+                    subprocess.run(
+                        ["taskkill", "/f", "/im", img],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=CREATE_NO_WINDOW,
+                        timeout=5,
+                    )
+                except Exception:
+                    pass
+            for pid in get_winws_pids():
+                try:
+                    subprocess.run(
+                        ["taskkill", "/f", "/t", "/pid", str(pid)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=CREATE_NO_WINDOW,
+                        timeout=3,
+                    )
+                except Exception:
+                    pass
+        else:
             if unload_driver:
                 cleanup_windivert(delete_service=True)
             return True
-        for img in ("winws2.exe", "winws.exe"):
-            try:
-                subprocess.run(
-                    ["taskkill", "/f", "/im", img],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=CREATE_NO_WINDOW,
-                    timeout=5,
-                )
-            except Exception:
-                pass
     else:
         for pid in get_winws_pids():
             try:
@@ -1024,6 +1047,30 @@ def kill_winws(timeout: float = 3.0, unload_driver: bool = True) -> bool:
     if IS_WINDOWS and stopped and unload_driver:
         cleanup_windivert(delete_service=True)
     return stopped
+
+
+def stop_bypass_for_autotune() -> tuple[bool, bool, str]:
+    was_running = is_winws_running()
+    kill_winws(timeout=4.0, unload_driver=True)
+    if is_winws_running():
+        kill_winws(timeout=2.5, unload_driver=True)
+    if is_winws_running():
+        return (
+            False,
+            was_running,
+            "Не удалось остановить активный обход (winws2.exe / winws.exe). "
+            "Запустите программу от имени Администратора или остановите обход вручную перед подбором.",
+        )
+    if was_running:
+        time.sleep(0.6)
+        return (
+            True,
+            True,
+            "Активный обход полностью остановлен и WinDivert сброшен перед проверкой.",
+        )
+    if IS_WINDOWS:
+        time.sleep(0.2)
+    return True, False, ""
 
 
 def cleanup_windivert(delete_service: bool = False) -> None:

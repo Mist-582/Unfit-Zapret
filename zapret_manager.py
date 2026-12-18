@@ -587,7 +587,12 @@ class AutoTuneWorker(QObject):
         aborted_by_error = False
         try:
             core.ensure_files_exist()
-            core.kill_winws()
+            ok_stop, _, stop_msg = core.stop_bypass_for_autotune()
+            if stop_msg:
+                self.log_msg.emit(f"[Тюнер] {stop_msg}" if ok_stop else f"[ОШИБКА] {stop_msg}")
+            if not ok_stop:
+                aborted_by_error = True
+                return
             for cw in core.detect_network_conflicts():
                 self.log_msg.emit(f"[ВНИМАНИЕ] {cw}")
 
@@ -647,6 +652,14 @@ class AutoTuneWorker(QObject):
                 strat = item["args"]
                 self.step_started.emit(idx, total, item["name"])
                 self.log_msg.emit(f"[Тюнер {idx}/{total}] Тестируем: {item['name']}...")
+
+                if core.is_winws_running():
+                    core.kill_winws(timeout=2.0, unload_driver=False)
+                    time.sleep(0.2)
+                if core.is_winws_running():
+                    self.log_msg.emit("[ОШИБКА] Сторонний процесс winws не остановился — подбор прерван, чтобы не искажать результаты.")
+                    aborted_by_error = True
+                    break
 
                 cmd = core.get_winws_args(strat, test_cfg)
                 popen_kw = (
@@ -741,7 +754,8 @@ class AutoTuneWorker(QObject):
                     proc.wait(timeout=2)
                 except Exception:
                     pass
-                core.kill_winws(timeout=1.5, unload_driver=False)
+                core.kill_winws(timeout=2.0, unload_driver=False)
+                time.sleep(0.25)
                 if core.IS_LINUX and idx < total and not self._stop_requested:
                     core.setup_linux_firewall("443,19294-19344,50000-50100")
 
@@ -767,7 +781,7 @@ class AutoTuneWorker(QObject):
             self.log_msg.emit(f"[ОШИБКА] Сбой авто-тюнинга: {e}")
         finally:
             try:
-                core.kill_winws(timeout=1.5)
+                core.kill_winws(timeout=2.5, unload_driver=True)
             except Exception:
                 pass
             self.finished_all.emit(results, self._stop_requested or aborted_by_error)
@@ -1329,6 +1343,7 @@ class MainWindow(QMainWindow):
         self._ipc_server = ipc_server
         self._active_workers: list[SimpleWorker] = []
         self._tune_worker: AutoTuneWorker | None = None
+        self._autotune_active: bool = False
         self._update_worker: UpdateWorker | None = None
         self._latest_version: str = ""
         self._is_running: bool = False
@@ -2464,10 +2479,13 @@ class MainWindow(QMainWindow):
         self.log_view.appendPlainText(f"[{ts}] {msg}")
 
     def _poll_winws_status(self):
-        running = core.is_winws_running()
-        if running != self._is_running:
-            self._is_running = running
-            self._apply_running_visuals(running)
+        if self._autotune_active:
+            self._apply_autotune_visuals()
+        else:
+            running = core.is_winws_running()
+            if running != self._is_running:
+                self._is_running = running
+                self._apply_running_visuals(running)
         self._refresh_tg_ui(self._cfg_cache or None)
 
     @staticmethod
@@ -2891,7 +2909,7 @@ class MainWindow(QMainWindow):
         self._cfg_cache = cfg
         vname = core.DISCORD_VOICE_PROFILES.get(vkey, {}).get("name", vkey)
         self.append_log(f"Установлен профиль Discord Voice: {vname}")
-        if core.is_winws_running():
+        if (not self._autotune_active) and core.is_winws_running():
             self.btn_dash_voice_apply.setEnabled(False)
             self._run_bg(core.start_bypass_background, self._after_apply_dash_voice)
         else:
@@ -3284,9 +3302,37 @@ class MainWindow(QMainWindow):
             w.style().unpolish(w)
             w.style().polish(w)
 
+    def _apply_autotune_visuals(self):
+        self.setWindowIcon(self.icon_idle)
+        self.tray_icon.setIcon(self.icon_idle)
+        self.brand_icon_lbl.setPixmap(self.icon_idle.pixmap(42, 42))
+        self.root_canvas.set_active_mode(False)
+
+        self.status_banner.setObjectName("StatusBannerStopped")
+        self.dash_status_title.setText("АВТО-ТЮНИНГ • ОБХОД ОСТАНОВЛЕН")
+        self.dash_status_title.setStyleSheet("color: #C084FC; font-size: 17px; font-weight: 800;")
+        self.dash_status_desc.setText("Основной обход отключён на время подбора, чтобы результаты проверки не искажались.")
+        self.btn_toggle_bypass.setText("Идёт авто-тюнинг...")
+        self.btn_toggle_bypass.setObjectName("DangerStop")
+        self.btn_toggle_bypass.setEnabled(False)
+        self.btn_restart_bypass.setEnabled(False)
+        self.sb_status_lbl.setText("● Авто-тюнинг")
+        self.sb_status_lbl.setStyleSheet("color: #C084FC; font-weight: 700; font-size: 12px;")
+        self.tray_act_toggle.setText("Идёт авто-тюнинг...")
+        self.tray_act_toggle.setEnabled(False)
+        self.tray_icon.setToolTip(f"{APP_TITLE}\nСтатус: Авто-тюнинг")
+
+        for w in (self.status_banner, self.btn_toggle_bypass):
+            w.style().unpolish(w)
+            w.style().polish(w)
+
     def refresh_all_state(self):
-        self._is_running = core.is_winws_running()
-        self._apply_running_visuals(self._is_running)
+        if self._autotune_active:
+            self._is_running = False
+            self._apply_autotune_visuals()
+        else:
+            self._is_running = core.is_winws_running()
+            self._apply_running_visuals(self._is_running)
 
         cfg = core.load_config()
         self._cfg_cache = cfg
@@ -3565,6 +3611,8 @@ class MainWindow(QMainWindow):
         w.start()
 
     def _on_toggle_bypass(self):
+        if self._autotune_active:
+            return
         self.btn_toggle_bypass.setEnabled(False)
         self.btn_restart_bypass.setEnabled(False)
         engine_name = core.get_engine_name()
@@ -3576,6 +3624,8 @@ class MainWindow(QMainWindow):
             self._run_bg(core.start_bypass_background, self._after_start_bypass)
 
     def _on_restart_bypass(self):
+        if self._autotune_active:
+            return
         self.btn_toggle_bypass.setEnabled(False)
         self.btn_restart_bypass.setEnabled(False)
         self.append_log(f"Перезапуск обхода {core.get_engine_name()}...")
@@ -3662,6 +3712,9 @@ class MainWindow(QMainWindow):
     def _on_start_autotune(self):
         if self._tune_worker and self._tune_worker.isRunning():
             return
+        self._autotune_active = True
+        self._apply_autotune_visuals()
+        self.tune_status_lbl.setText("Остановка активного обхода перед подбором...")
         self.btn_tune_start.setEnabled(False)
         self.btn_tune_stop.setEnabled(True)
         self.btn_tune_apply.setEnabled(False)
@@ -3718,6 +3771,10 @@ class MainWindow(QMainWindow):
             st_item.setForeground(QColor("#FB7185"))
 
     def _on_tune_finished(self, results: list, stopped_early: bool):
+        self._autotune_active = False
+        self.btn_toggle_bypass.setEnabled(True)
+        self.btn_restart_bypass.setEnabled(True)
+        self.tray_act_toggle.setEnabled(True)
         self.btn_tune_start.setEnabled(True)
         self.btn_tune_stop.setEnabled(False)
         self.btn_tune_apply.setEnabled(True)
@@ -3887,7 +3944,7 @@ class MainWindow(QMainWindow):
             f"Voice={cfg['discord_voice_profile']}, UDP={udp_mode.upper()}, SNI={sni_val}, "
             f"TG-DPI={'ВКЛ' if cfg['tg_dpi_bypass'] else 'ВЫКЛ'}, TG-Мост={cfg['tg_proxy_port']}"
         )
-        if core.is_winws_running():
+        if (not self._autotune_active) and core.is_winws_running():
             self.append_log("Перезапускаем обход для применения новых настроек...")
             self.btn_save_settings.setEnabled(False)
             self._run_bg(core.start_bypass_background, self._after_save_settings_restart)
@@ -3922,7 +3979,7 @@ class MainWindow(QMainWindow):
         try:
             fpath.write_text(self.list_editor.toPlainText(), encoding="utf-8")
             self.append_log(f"Сохранён файл списка: {fname}")
-            if core.is_winws_running():
+            if (not self._autotune_active) and core.is_winws_running():
                 self.append_log("Перезапускаем обход для применения списка...")
                 self._run_bg(core.start_bypass_background, lambda _: self.refresh_all_state())
         except Exception as e:

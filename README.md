@@ -2,7 +2,8 @@
 
 Кроссплатформенный графический менеджер обхода DPI для **Windows** и **Linux** (на базе [zapret2](https://github.com/bol-van/zapret2) `winws2` / `nfqws2` + Lua-движок и PyQt6).
 
-## Возможности (v2.5.5)
+## Возможности (v2.5.6)
+- **Исправление v2.5.6 (Чистый Авто-Тюнинг без искажений):** Авто-Тюнинг теперь гарантированно отключает активный обход (включая службы и дочерние процессы) и сбрасывает драйвер WinDivert перед стартом, блокирует ручной и фоновый перезапуск обхода на время подбора и прерывает тест при неудачной остановке, исключая ложные результаты
 - **Исправления v2.5.5 (`zapret2 v1.0.9`, YouTube WS Fixer + Fast TCP и Discord Gateway):** ядро обновлено до `bol-van/zapret2 v1.0.9` (`winws2.exe`, `nfqws2`, `WinDivert`, Lua-скрипты), добавлен режим **WS Fixer v1.0.9 + Fast TCP (`ws-fixer-tcp`)** (сбрасывает зарезанный QUIC на `googlevideo.com`, комбинирует `wssize_first_retry`, нативный `wssize_fixer:wsize=1:scale=1` и TLS-фейки активной стратегии для быстрого старта видео без падения скорости), профиль `YoutubeGoogle` использует `--import=i` и `:ip_id=zero`, все 13 стратегий `[Unfit v2-1..13]` перенесены в начало списка (`#1–#13`, добавлены `#11–#13` против декабрьских правил ТСПУ), реализовано автообновление `hosts` с `gateway.discord.gg`, авто-миграция устаревшего `Fake SNI = www.google.com` на `www.sferum.ru` и добавлены поддомены `gateway-us-east1-*.discord.gg` / `youtube.googleapis.com`
 - **Исправления v2.5.4 (YouTube `wssize_first_retry`, Discord Gateway WSS и Fake SNI):** убран `wssize_first_retry` с `YoutubeGoogle` (устранена ошибка `WinError 10054` на `www.youtube.com`, при этом `GooglevideoWS` сохранился для `googlevideo.com`), добавлены `gateway.discord.gg` и PTB/Canary домены в hosts-фикс Discord, добавлена реальная проверка WebSocket `wss://gateway.discord.gg` (`101 Switching Protocols`) в Авто-Тюнинге и на Главной, а Авто-Тюнинг теперь тестирует фактический `Fake SNI` из настроек
 - **Исправления v2.5.3 (YouTube WS, `^google.com` и диагностика конфликтов):** точное исключение `^google.com` в `list-exclude.txt` (разблокирована работа обхода для `*.l.google.com` и `youtube.com`), применение `wssize` (`ws-disorder`/`ws-disorder2`/`ws-fake`) также и к `YoutubeGoogle` (обход жёсткого 16KB-ТСПУ), добавлен `list-google.txt` в QUIC, две новые стратегии `#24–#25` для строгого ТСПУ, повтор запуска при занятом WinDivert в Авто-Тюнинге и предупреждение о конфликтах драйвера Kaspersky `klim6` / активных VPN
@@ -55,7 +56,7 @@ chmod +x start_linux.sh
 
 ## Сборка из исходников
 ```powershell
-python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.5.0 --product-version=2.5.5.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
+python -m nuitka --standalone --enable-plugin=pyqt6 --windows-console-mode=disable --windows-uac-admin --windows-icon-from-ico=app_icon.ico --company-name="Unfit" --product-name="Unfit Zapret" --file-description="Unfit Zapret DPI Bypass Manager" --file-version=2.5.6.0 --product-version=2.5.6.0 --copyright="Mist-582" --output-dir=..\_nuitka_out --output-filename=Unfit-Zapret.exe zapret_manager.py
 python build_zip.py --all-platforms
 ```
 
