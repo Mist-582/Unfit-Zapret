@@ -54,7 +54,7 @@ LINUX_FWMARK = 0x40000000
 LINUX_NFT_TABLE = "unfit_zapret"
 
 APP_NAME = "Unfit Zapret"
-APP_VERSION = "2.5.4"
+APP_VERSION = "2.5.5"
 GITHUB_OWNER = "Mist-582"
 GITHUB_REPO = "Unfit-Zapret"
 GITHUB_AVATAR_URL = f"https://avatars.githubusercontent.com/{GITHUB_OWNER}?s=128"
@@ -497,7 +497,9 @@ def get_engine_name() -> str:
 
 
 YOUTUBE_WS_MODES = {
-    "ws-disorder": "WS Disorder (рекомендуемый)",
+    "ws-fixer-tcp": "WS Fixer v1.0.9 + Fast TCP (рекомендуемый, без QUIC)",
+    "ws-fixer": "WS Fixer v1.0.9 (с QUIC)",
+    "ws-disorder": "WS Disorder (Flowseal 2.0)",
     "ws-disorder2": "WS Disorder 2 (альтернатива)",
     "ws-fake": "WS Fake + Disorder (строгий ТСПУ)",
     "disabled": "Выключен",
@@ -546,14 +548,41 @@ STRATEGIES: list[dict[str, str]] = [
         "args": "--unfit-quic=double --payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:repeats=6 --lua-desync=fake:blob=zero256:tcp_seq=-10000:repeats=4 --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=10,midsld:seqovl=336:seqovl_pattern=tls_sferum --payload=http_req --lua-desync=fake:blob=tls_sferum:tcp_seq=-10000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
     },
     {
+        "name": "[Unfit v2-9] Pure 7-Point Disorder + BadSum (Strict YT)",
+        "desc": "Чистая 7-точечная нарезка SNI + фейк badsum (без tcp_md5, стабильна против 16KB-ТСПУ)",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid,sni={fake_sni}:badsum:repeats=4 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=fake:blob=tls_sferum:badsum:repeats=3 --lua-desync=multidisorder:pos=1,midsld",
+    },
+    {
+        "name": "[Unfit v2-10] AutoTTL-2 + Hostfakesplit Sferum + QUIC v2",
+        "desc": "AutoTTL (-2) + подмена SNI на sferum/ozon с разрезанием midsld для жёстких провайдеров",
+        "args": "--unfit-quic=upgrade --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:ip_autottl=-2,2-12:repeats=5 --lua-desync=hostfakesplit:host={fake_sni}:midhost=midsld:ip_autottl=-2,2-12",
+    },
+    {
+        "name": "[Unfit v2-11] Dec-2026 Zero-Fake 5-Point Disorder (Clean)",
+        "desc": "Чистый split/disorder по 5 точкам с ip_id=zero без фейков (обходит детект фейковых пакетов)",
+        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,sld+2,midsld,endhost-2:ip_id=zero --payload=http_req --lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
+    },
+    {
+        "name": "[Unfit v2-12] Dec-2026 WSSize Fixer + Disorder (Anti-16KB)",
+        "desc": "Нативный wssize_fixer (zapret2 v1.0.9) без RST + 4-точечный multidisorder от 16KB-блокировки",
+        "args": "--unfit-quic=udplen --payload=all --lua-desync=wssize_fixer:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero --payload=http_req --lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
+    },
+    {
+        "name": "[Unfit v2-13] Dec-2026 TTL-4 Fake + Hostfakesplit (Strict TSPU)",
+        "desc": "Классический фейк с ip_ttl=4 + hostfakesplit с ip_id=zero (когда провайдер игнорирует tcp_md5)",
+        "args": "--unfit-quic=upgrade --payload=tls_client_hello --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:ip_ttl=4:ip_id=zero:repeats=6 --lua-desync=hostfakesplit:host={fake_sni}:midhost=midsld:ip_id=zero:tcp_ts=-600000 --payload=http_req --lua-desync=fake:blob=tls_sferum:ip_ttl=4:repeats=4 --lua-desync=hostfakesplit:host={fake_sni}:tcp_ts=-600000",
+    },
+    {
         "name": "ALT9 Hostfakesplit Ozon (Flowseal 2.0)",
         "desc": "Hostfakesplit под ozon.ru с tcp_ts=-600000 и tcp_md5 (порт пресета ALT9 для zapret2)",
         "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4",
+        "yt_args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host={fake_sni}:tcp_ts=-600000:ip_id=zero:repeats=4",
     },
     {
         "name": "ALT6 Multisplit 681 Google (Flowseal 2.0)",
         "desc": "Чистый multisplit pos=1,seqovl=681 под шаблон Google ClientHello без фейков",
         "args": "--payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google",
+        "yt_args": "--payload=tls_client_hello --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero",
     },
     {
         "name": "ALT8 Fake Default TLS Badseq 2 (Flowseal 2.0)",
@@ -564,11 +593,13 @@ STRATEGIES: list[dict[str, str]] = [
         "name": "ALT14 Multidisorder STUN2 + Sochi (Flowseal 2.0)",
         "desc": "Лидер Flowseal 2.0: multidisorder (1,midsld) с фейками STUN2 + Sochi Park и QUIC udplen",
         "args": "--unfit-quic=udplen --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3 --lua-desync=fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld",
+        "yt_args": "--payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=11 --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7 --lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero",
     },
     {
         "name": "General Multisplit 568 4PDA (Flowseal 2.0)",
         "desc": "Базовый чистый multisplit 568 с 4PDA ClientHello без фейковых пакетов",
         "args": "--payload=tls_client_hello,http_req --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda",
+        "yt_args": "--payload=tls_client_hello --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero",
     },
     {
         "name": "Fake TLS Auto ALT4 + QUIC Upgrade (Flowseal 2.0)",
@@ -579,6 +610,7 @@ STRATEGIES: list[dict[str, str]] = [
         "name": "ALT11 Sferum Overlap 664 + STUN2 (Flowseal 2.0)",
         "desc": "Overlap 664 под Sferum/STUN2 с tcp_ts=-600000 и двойным Google QUIC",
         "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=fake:blob=stun2:tcp_ts=-600000:repeats=8 --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=8 --lua-desync=multisplit:pos=1:seqovl=664:seqovl_pattern=tls_sferum",
+        "yt_args": "--payload=tls_client_hello --lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7 --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6 --lua-desync=multisplit:pos=sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero",
     },
     {
         "name": "ALT13 Sochi + Hostfakesplit (Flowseal 2.0)",
@@ -619,16 +651,7 @@ STRATEGIES: list[dict[str, str]] = [
         "name": "EXP Sferum + STUN2 SeqOvl 480 (Flowseal 2.0)",
         "desc": "Экспериментальный быстрый overlap 480 + Sferum и двойной QUIC для мобильных сетей",
         "args": "--unfit-quic=dual_google --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tcp_ts=-600000:repeats=4 --lua-desync=multisplit:pos=1:seqovl=480:seqovl_pattern=stun2",
-    },
-    {
-        "name": "[Unfit v2-9] Pure 7-Point Disorder + BadSum (Strict YT)",
-        "desc": "Чистая 7-точечная нарезка SNI + фейк badsum (без tcp_md5, стабильна против 16KB-ТСПУ)",
-        "args": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_google:tls_mod=rnd,dupsid,sni={fake_sni}:badsum:repeats=4 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=fake:blob=tls_sferum:badsum:repeats=3 --lua-desync=multidisorder:pos=1,midsld",
-    },
-    {
-        "name": "[Unfit v2-10] AutoTTL-2 + Hostfakesplit Sferum + QUIC v2",
-        "desc": "AutoTTL (-2) + подмена SNI на sferum/ozon с разрезанием midsld для жёстких провайдеров",
-        "args": "--unfit-quic=upgrade --payload=tls_client_hello,http_req --lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni={fake_sni}:ip_autottl=-2,2-12:repeats=5 --lua-desync=hostfakesplit:host={fake_sni}:midhost=midsld:ip_autottl=-2,2-12",
+        "yt_args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host={fake_sni}:tcp_ts=-600000:ip_id=zero",
     },
 ]
 
@@ -1055,8 +1078,9 @@ def default_config() -> dict:
         "discord_voice_repeats": 0,
         "discord_voice_ttl": 0,
         "discord_webrtc_all": False,
-        "youtube_ws_mode": "ws-disorder",
+        "youtube_ws_mode": "ws-fixer-tcp",
         "fake_sni": "www.sferum.ru",
+        "sni_migrated_v255": False,
         "minimize_to_tray": True,
         "tg_dpi_bypass": True,
         "tg_proxy_enabled": True,
@@ -1096,11 +1120,19 @@ def load_config() -> dict:
                 if isinstance(data.get("discord_webrtc_all"), bool):
                     cfg["discord_webrtc_all"] = data["discord_webrtc_all"]
                 if data.get("youtube_ws_mode") == "ws-gv-only":
-                    cfg["youtube_ws_mode"] = "ws-disorder"
+                    cfg["youtube_ws_mode"] = "ws-fixer-tcp"
+                    migrated = True
                 elif data.get("youtube_ws_mode") in YOUTUBE_WS_MODES:
                     cfg["youtube_ws_mode"] = data["youtube_ws_mode"]
                 if data.get("fake_sni"):
                     cfg["fake_sni"] = str(data["fake_sni"])
+                if isinstance(data.get("sni_migrated_v255"), bool):
+                    cfg["sni_migrated_v255"] = data["sni_migrated_v255"]
+                if not data.get("sni_migrated_v255"):
+                    if cfg.get("fake_sni") in ("www.google.com", "google.com"):
+                        cfg["fake_sni"] = "www.sferum.ru"
+                    cfg["sni_migrated_v255"] = True
+                    migrated = True
                 if isinstance(data.get("minimize_to_tray"), bool):
                     cfg["minimize_to_tray"] = data["minimize_to_tray"]
                 if isinstance(data.get("tg_dpi_bypass"), bool):
@@ -1464,9 +1496,76 @@ def _build_quic_desync_args(quic_mode: str, is_general: bool = True) -> list[str
     return ["--lua-desync=fake:blob=quic_google:repeats=6"]
 
 
-def _build_youtube_ws_profile(ws_mode: str) -> list[str]:
+def _build_youtube_strat_parts(strategy_str: str, resolved_sni: str) -> list[str]:
+    for item in STRATEGIES:
+        if item["args"] == strategy_str and item.get("yt_args"):
+            _, yt_parts = _parse_strategy_tokens(item["yt_args"], resolved_sni)
+            return yt_parts
+    _, raw_parts = _parse_strategy_tokens(strategy_str, resolved_sni)
+    out: list[str] = []
+    for tok in raw_parts:
+        if tok.startswith("--out-range="):
+            continue
+        if tok.startswith("--lua-desync="):
+            spec = tok[len("--lua-desync="):]
+            fn = spec.split(":", 1)[0]
+            if fn not in ("wssize", "wssize_fixer", "syndata") and "ip_id=" not in spec:
+                tok = f"{tok}:ip_id=zero"
+        out.append(tok)
+    return out
+
+
+def _extract_gv_tls_desync(yt_strat_parts: list[str]) -> list[str]:
+    in_tls = True
+    out: list[str] = []
+    for tok in yt_strat_parts:
+        if tok.startswith("--payload="):
+            parts = [p.strip() for p in tok[len("--payload="):].split(",")]
+            in_tls = ("tls_client_hello" in parts) or ("all" in parts)
+            continue
+        if not in_tls:
+            continue
+        if tok.startswith("--lua-desync="):
+            fn = tok[len("--lua-desync="):].split(":", 1)[0]
+            if fn not in ("wssize", "wssize_fixer", "syndata", "drop"):
+                out.append(tok)
+    if not out:
+        return [
+            "--lua-desync=fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5",
+            "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero",
+        ]
+    return out
+
+
+def _build_youtube_ws_profile(ws_mode: str, yt_strat_parts: Optional[list[str]] = None) -> list[str]:
     if ws_mode == "disabled" or ws_mode not in YOUTUBE_WS_MODES:
         return []
+    if ws_mode in ("ws-fixer-tcp", "ws-fixer"):
+        gv_tail = _extract_gv_tls_desync(yt_strat_parts or [])
+        args: list[str] = []
+        if ws_mode == "ws-fixer-tcp":
+            args.extend([
+                "--name=GooglevideoNoQuic",
+                "--filter-udp=443",
+                "--hostlist-domains=googlevideo.com",
+                "--payload=quic_initial",
+                "--lua-desync=drop:dir=out",
+                "--new",
+            ])
+        args.extend([
+            "--name=GooglevideoWS",
+            "--filter-tcp=443",
+            "--hostlist-domains=googlevideo.com",
+            "--payload=all",
+            "--in-range=-s1",
+            "--lua-desync=wssize_first_retry",
+            "--in-range=x",
+            "--lua-desync=wssize_fixer:wsize=1:scale=1",
+            "--payload=tls_client_hello",
+            *gv_tail,
+            "--new",
+        ])
+        return args
     tail = {
         "ws-disorder": ["--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"],
         "ws-disorder2": ["--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"],
@@ -1495,10 +1594,11 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
     fake_sni = config.get("fake_sni", "www.sferum.ru")
     udp_mode = config.get("udp_mode", "narrow")
     tg_dpi_bypass = bool(config.get("tg_dpi_bypass", True))
-    ws_mode = str(config.get("youtube_ws_mode", "ws-disorder") or "ws-disorder")
+    ws_mode = str(config.get("youtube_ws_mode", "ws-fixer-tcp") or "ws-fixer-tcp")
     if ws_mode not in YOUTUBE_WS_MODES:
-        ws_mode = "ws-disorder"
+        ws_mode = "ws-fixer-tcp"
     ws_active = ws_mode != "disabled"
+    ws_needs_compensate_lua = ws_mode in ("ws-disorder", "ws-disorder2", "ws-fake")
 
     if fake_sni == "random":
         available = [s for s in POPULAR_SNIS if s != "random"]
@@ -1510,6 +1610,7 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
 
     udp_ports, udp_voice_filter = resolve_udp_ports(udp_mode)
     quic_mode, strat_parts = _parse_strategy_tokens(strategy_str, resolved_sni)
+    yt_strat_parts = _build_youtube_strat_parts(strategy_str, resolved_sni)
     try:
         ds_strat_idx = int(config.get("discord_strategy_index", 0) or 0)
     except (TypeError, ValueError):
@@ -1519,6 +1620,11 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
     else:
         discord_strat_parts = strat_parts
 
+    uses_wssize_fixer = (
+        ws_mode in ("ws-fixer-tcp", "ws-fixer")
+        or any("wssize_fixer" in tok for tok in (*strat_parts, *discord_strat_parts, *yt_strat_parts))
+    )
+
     engine_bin = str(get_engine_binary())
     if IS_WINDOWS:
         prefix = [
@@ -1526,7 +1632,7 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
             "--wf-tcp-out=80,443,2053,2083,2087,2096,5222,8443",
             f"--wf-udp-out={udp_ports}",
         ]
-        if ws_active:
+        if ws_active or uses_wssize_fixer:
             prefix.append("--wf-tcp-empty=1")
     else:
         # Fwmark чтобы nfqws2 не зацикливал собственные пакеты в очереди
@@ -1544,11 +1650,10 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--lua-init=@{(LUA_DIR / 'quic-upgrade.lua').as_posix()}",
         f"--lua-init=@{(LUA_DIR / 'unfit-protocols.lua').as_posix()}",
     ]
+    if ws_needs_compensate_lua:
+        lua_inits.append(f"--lua-init=@{(LUA_DIR / 'wssize-compensate.lua').as_posix()}")
     if ws_active:
-        lua_inits.extend([
-            f"--lua-init=@{(LUA_DIR / 'wssize-compensate.lua').as_posix()}",
-            f"--lua-init=@{(LUA_DIR / 'wssize-retry.lua').as_posix()}",
-        ])
+        lua_inits.append(f"--lua-init=@{(LUA_DIR / 'wssize-retry.lua').as_posix()}")
     lua_inits.append("--lua-init=zero256=string.rep(string.char(0),256)")
 
     args = [
@@ -1565,7 +1670,7 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         f"--hostlist-exclude={(LISTS_DIR / 'list-exclude-user.txt').as_posix()}",
         "--import=i",
         "--new",
-        *_build_youtube_ws_profile(ws_mode),
+        *_build_youtube_ws_profile(ws_mode, yt_strat_parts),
         "--name=DomainQuic",
         "--filter-udp=443",
         f"--hostlist={(LISTS_DIR / 'list-general.txt').as_posix()}",
@@ -1598,9 +1703,8 @@ def get_winws_args(strategy_str: str, config: dict, log_cb: Optional[Callable[[s
         "--filter-tcp=443",
         f"--hostlist={(LISTS_DIR / 'list-google.txt').as_posix()}",
         f"--hostlist={(LISTS_DIR / 'list-gemini.txt').as_posix()}",
-        "--import=h",
-        "--out-range=-d5",
-        *strat_parts,
+        "--import=i",
+        *yt_strat_parts,
         "--new",
     ])
 
@@ -1820,13 +1924,16 @@ def check_url(
         return False, str(e)
 
 
-def check_discord_gateway(timeout: int = 4) -> tuple[bool, str]:
+def check_discord_gateway(timeout: int = 4, resolve_ip: Optional[str] = None) -> tuple[bool, str]:
     host = "gateway.discord.gg"
-    try:
-        infos = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
-        target_ip = infos[0][4][0] if infos else host
-    except Exception:
-        return False, "GW DNS"
+    if resolve_ip:
+        target_ip = resolve_ip
+    else:
+        try:
+            infos = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+            target_ip = infos[0][4][0] if infos else host
+        except Exception:
+            return False, "GW DNS"
     key = base64.b64encode(os.urandom(16)).decode("ascii")
     req = (
         f"GET /?v=10&encoding=json HTTP/1.1\r\n"
@@ -5081,6 +5188,7 @@ def get_discord_hosts_status(hosts_path: Optional[Path] = None) -> dict:
     yt_set = set(YOUTUBE_HOSTS_DOMAINS)
     ds_set = set(DISCORD_HOSTS_DOMAINS)
     enabled, entries = _read_hosts_block_entries(hp, DISCORD_HOSTS_START, DISCORD_HOSTS_END)
+    has_gateway = any(dom == "gateway.discord.gg" for _, dom in entries)
     for ip, dom in entries:
         if ip not in ips:
             ips.append(ip)
@@ -5094,15 +5202,12 @@ def get_discord_hosts_status(hosts_path: Optional[Path] = None) -> dict:
         "discord_ips": discord_ips,
         "youtube_ips": youtube_ips,
         "has_youtube": bool(youtube_ips),
+        "has_gateway": has_gateway,
         "path": str(hp),
     }
 
 
-def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path] = None) -> tuple[bool, str]:
-    hp = hosts_path or get_system_hosts_path()
-    ds_ips = probe_discord_hosts_ips() if auto_probe else list(DISCORD_HOSTS_CANDIDATE_IPS[:4])
-    yt_ips = probe_youtube_hosts_ips() if auto_probe else list(YOUTUBE_HOSTS_CANDIDATE_IPS[:2])
-
+def _build_discord_hosts_block_lines(ds_ips: list[str], yt_ips: list[str]) -> list[str]:
     block_lines = [DISCORD_HOSTS_START]
     for ip in ds_ips:
         for dom in DISCORD_HOSTS_DOMAINS:
@@ -5111,6 +5216,15 @@ def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path]
         for dom in YOUTUBE_HOSTS_DOMAINS:
             block_lines.append(f"{ip} {dom}")
     block_lines.append(DISCORD_HOSTS_END)
+    return block_lines
+
+
+def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path] = None) -> tuple[bool, str]:
+    hp = hosts_path or get_system_hosts_path()
+    ds_ips = probe_discord_hosts_ips() if auto_probe else list(DISCORD_HOSTS_CANDIDATE_IPS[:4])
+    yt_ips = probe_youtube_hosts_ips() if auto_probe else list(YOUTUBE_HOSTS_CANDIDATE_IPS[:2])
+
+    block_lines = _build_discord_hosts_block_lines(ds_ips, yt_ips)
 
     ok, err = _write_hosts_block(hp, DISCORD_HOSTS_START, DISCORD_HOSTS_END, block_lines)
     if not ok:
@@ -5118,6 +5232,21 @@ def enable_discord_hosts_fix(auto_probe: bool = True, hosts_path: Optional[Path]
 
     _flush_dns_cache()
     return True, f"Фикс картинок включён через hosts (Discord: {', '.join(ds_ips)}; YouTube: {', '.join(yt_ips)})"
+
+
+def upgrade_discord_hosts_if_needed(hosts_path: Optional[Path] = None) -> tuple[bool, str]:
+    hp = hosts_path or get_system_hosts_path()
+    st = get_discord_hosts_status(hp)
+    if not st["enabled"] or (st.get("has_gateway") and st.get("has_youtube")):
+        return False, ""
+    ds_ips = list(st["discord_ips"][:4]) if st["discord_ips"] else list(DISCORD_HOSTS_CANDIDATE_IPS[:4])
+    yt_ips = list(st["youtube_ips"][:2]) if st["youtube_ips"] else list(YOUTUBE_HOSTS_CANDIDATE_IPS[:2])
+    block_lines = _build_discord_hosts_block_lines(ds_ips, yt_ips)
+    ok, err = _write_hosts_block(hp, DISCORD_HOSTS_START, DISCORD_HOSTS_END, block_lines)
+    if not ok:
+        return False, err
+    _flush_dns_cache()
+    return True, "Фикс hosts автоматически обновлён: добавлен gateway.discord.gg"
 
 
 def disable_discord_hosts_fix(hosts_path: Optional[Path] = None) -> tuple[bool, str]:

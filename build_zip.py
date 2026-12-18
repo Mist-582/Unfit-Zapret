@@ -19,7 +19,7 @@ NUITKA_EXE = ROOT_PARENT / "_nuitka_out" / "Unfit-Zapret.exe"
 NUITKA_DIST = ROOT_PARENT / "_nuitka_out" / "zapret_manager.dist"
 WIN_X86_BIN = ROOT_PARENT / "_nuitka_out" / "win_x86_bin"
 RELEASE_DIR = ROOT_PARENT / "_release_assets"
-ZAPRET_ZIP_URL = "https://github.com/bol-van/zapret2/releases/download/v1.0.8/zapret2-v1.0.8.zip"
+ZAPRET_ZIP_URL = "https://github.com/bol-van/zapret2/releases/download/v1.0.9/zapret2-v1.0.9.zip"
 
 COMMON_SOURCES = [
     "zapret_core.py",
@@ -260,7 +260,7 @@ def _read_app_version() -> str:
         m = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', core_file.read_text(encoding="utf-8"))
         if m:
             return m.group(1)
-    return "2.5.4"
+    return "2.5.5"
 
 
 def _find_iscc() -> Optional[Path]:

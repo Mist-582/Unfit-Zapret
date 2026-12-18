@@ -35,6 +35,9 @@ canary.dl2.discordapp.net
 discord-attachments-uploads-prd.storage.googleapis.com
 router.discordapp.net
 gateway.discord.gg
+gateway-us-east1-b.discord.gg
+gateway-us-east1-c.discord.gg
+gateway-us-east1-d.discord.gg
 remote-auth-gateway.discord.gg
 latency.discord.media
 updates.discord.com

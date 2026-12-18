@@ -2,7 +2,7 @@
     "strategy": "--unfit-quic=phantom --payload=tls_client_hello --lua-desync=fake:blob=tls_sochi_park:tls_mod=rnd,dupsid,sni={fake_sni}:tcp_md5:tcp_seq=-10000:repeats=5 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:ip_id=zero --payload=http_req --lua-desync=fake:blob=tls_sochi_park:tcp_md5:tcp_seq=-10000:repeats=3 --lua-desync=multidisorder:pos=1,midsld",
     "index": 1,
     "udp_mode": "narrow",
-    "youtube_ws_mode": "ws-disorder",
+    "youtube_ws_mode": "ws-fixer-tcp",
     "fake_sni": "www.sferum.ru",
     "minimize_to_tray": true,
     "tg_dpi_bypass": true,

@@ -606,6 +606,10 @@ class AutoTuneWorker(QObject):
                     return
 
             hosts_st = core.get_discord_hosts_status()
+            if hosts_st["enabled"] and not hosts_st.get("has_gateway"):
+                self.log_msg.emit(
+                    "[ВНИМАНИЕ] В hosts нет gateway.discord.gg — нажмите «Обновить IP» на Главной (или перезапустите приложение)."
+                )
             media_probe_ip = None
             if not hosts_st["enabled"]:
                 cands = core.probe_discord_hosts_ips(timeout=1.5, max_ips=1)
@@ -616,7 +620,11 @@ class AutoTuneWorker(QObject):
                     )
 
             cur_cfg = core.load_config()
-            ws_mode = str(cur_cfg.get("youtube_ws_mode", "ws-disorder") or "ws-disorder")
+            if not cur_cfg.get("dns_enabled", False):
+                self.log_msg.emit(
+                    "[Подсказка] Умный DNS сейчас выключен — если YouTube/Discord не пробивает, включите «Умный DNS» (DoH) на Главной."
+                )
+            ws_mode = str(cur_cfg.get("youtube_ws_mode", "ws-fixer-tcp") or "ws-fixer-tcp")
             user_sni = str(cur_cfg.get("fake_sni", "www.sferum.ru") or "www.sferum.ru")
             if user_sni in ("www.google.com", "google.com"):
                 self.log_msg.emit(
@@ -726,7 +734,7 @@ class AutoTuneWorker(QObject):
                     gw_ok, gw_code = f_gw.result()
                     cdn_ok, cdn_code = f_cdn.result()
                 ds_ok = api_ok and gw_ok
-                ds_log = f"{ds_code}/WSS" if ds_ok else (gw_code if api_ok else ds_code)
+                ds_log = f"API {ds_code} / GW {gw_code}"
 
                 try:
                     proc.kill()
@@ -2950,9 +2958,12 @@ class MainWindow(QMainWindow):
                 f"(личная БД: {len(db.get('discord_media_ips', []))} DS / {len(db.get('youtube_img_ips', []))} YT IP)"
             )
         if st["enabled"]:
-            if st.get("has_youtube"):
-                self.dash_ds_hosts_status.setText(f"● Активен (DS {len(st['discord_ips'])} + YT {len(st['youtube_ips'])} IP)")
+            if st.get("has_youtube") and st.get("has_gateway"):
+                self.dash_ds_hosts_status.setText(f"● Активен (DS+GW {len(st['discord_ips'])} + YT {len(st['youtube_ips'])} IP)")
                 self.dash_ds_hosts_status.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 700;")
+            elif not st.get("has_gateway"):
+                self.dash_ds_hosts_status.setText("● Обновите IP (нет gateway.discord.gg)")
+                self.dash_ds_hosts_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
             else:
                 self.dash_ds_hosts_status.setText(f"● Обновите IP (только DS {len(st['discord_ips'])} IP)")
                 self.dash_ds_hosts_status.setStyleSheet("color: #FBBF24; font-size: 12px; font-weight: 700;")
@@ -3286,7 +3297,7 @@ class MainWindow(QMainWindow):
             strat_label = f"#{idx} ({core.STRATEGIES[idx - 1]['name']})"
 
         self.dash_cfg_strat.setText(f"Стратегия: {strat_label}")
-        ws_mode = cfg.get("youtube_ws_mode", "ws-disorder")
+        ws_mode = cfg.get("youtube_ws_mode", "ws-fixer-tcp")
         ws_label = core.YOUTUBE_WS_MODES.get(ws_mode, ws_mode)
         ds_idx = int(cfg.get("discord_strategy_index", 0) or 0)
         ds_tag = f"  •  DS: #{ds_idx}" if ds_idx > 0 else ""
@@ -3331,11 +3342,22 @@ class MainWindow(QMainWindow):
         self._latest_release_url = f"https://github.com/{core.GITHUB_OWNER}/{core.GITHUB_REPO}/releases"
         self._latest_asset_url = ""
         self._run_bg(core.check_files_integrity, self._on_startup_integrity_checked)
+        self._run_bg(core.upgrade_discord_hosts_if_needed, self._on_startup_hosts_upgraded)
         self._run_bg(lambda: core.sync_ip_db_from_github(timeout=6.0), self._on_startup_ip_db_synced)
         if core.IS_WINDOWS:
             self._run_bg(core.get_defender_exclusion_status, self._on_startup_defender_checked)
         self._run_bg(core.fetch_github_avatar, self._on_avatar_loaded)
         self._on_check_updates(silent=True)
+
+    def _on_startup_hosts_upgraded(self, res):
+        ok_call, payload = res
+        if not ok_call or not isinstance(payload, tuple):
+            return
+        changed, msg = payload
+        if msg:
+            self.append_log(f"[hosts] {msg}")
+        if changed:
+            self._refresh_discord_hosts_ui()
 
     def _on_startup_ip_db_synced(self, res):
         ok_call, payload = res
@@ -3791,7 +3813,7 @@ class MainWindow(QMainWindow):
 
         self.chk_discord_webrtc_all.setChecked(bool(cfg.get("discord_webrtc_all", False)))
 
-        ws_idx = self.combo_yt_ws.findData(cfg.get("youtube_ws_mode", "ws-disorder"))
+        ws_idx = self.combo_yt_ws.findData(cfg.get("youtube_ws_mode", "ws-fixer-tcp"))
         if ws_idx >= 0:
             self.combo_yt_ws.setCurrentIndex(ws_idx)
 
@@ -3840,7 +3862,7 @@ class MainWindow(QMainWindow):
             "discord_voice_repeats": int(self.combo_voice_repeats.currentData() or 0),
             "discord_voice_ttl": int(self.combo_voice_ttl.currentData() or 0),
             "discord_webrtc_all": self.chk_discord_webrtc_all.isChecked(),
-            "youtube_ws_mode": self.combo_yt_ws.currentData() or "ws-disorder",
+            "youtube_ws_mode": self.combo_yt_ws.currentData() or "ws-fixer-tcp",
             "fake_sni": sni_val,
             "minimize_to_tray": self.chk_minimize_tray.isChecked(),
             "tg_dpi_bypass": self.chk_tg_dpi.isChecked(),
